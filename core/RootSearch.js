@@ -387,6 +387,7 @@ function actionsFor(candidate) {
     case "omarchy-action": primary = { id: "open", title: "Run", icon: "" }; break
     case "omarchy-menu":
     case "omarchy-link": primary = { id: "open", title: "Open Menu", icon: "" }; break
+    case "window": primary = { id: "open", title: "Focus Window", icon: "" }; break
     case "fallback": primary = { id: "open", title: candidate.title, icon: "" }; break
     case "script": primary = { id: "open", title: "Run Script", icon: "\uf120" }; break
     default: primary = { id: "open", title: "Open Command", icon: "" }
@@ -397,7 +398,7 @@ function actionsFor(candidate) {
 
   if (candidate.kind && candidate.kind.indexOf("omarchy-") === 0)
     list.push({ id: "open-in-omarchy-menu", title: "Open in Omarchy Menu", shortcut: "Ctrl ↵", section: "primary", icon: "" })
-  if (candidate.kind === "fallback") return list
+  if (["fallback", "window"].indexOf(candidate.kind) >= 0) return list
 
   if (candidate.kind === "app") list.push({ id: "open-new", title: "Open New Window", shortcut: "Shift ↵", section: "primary", icon: "" })
   if (candidate.kind === "app") list.push({ id: "copy-id", title: "Copy Desktop ID", shortcut: "Ctrl Shift C", section: "copy", icon: "" })
@@ -487,6 +488,11 @@ function aboutFor(c, nowMs) {
     return rows
   }
   add("Title", c.title)
+  if (c.kind === "window") {
+    add("Application", c.subtitle)
+    add("Location", c.typeLabel)
+    return rows
+  }
   add("Type", c.typeLabel)
   if (c.kind !== "fallback") add("Location", c.subtitle)
   add("ID", c.id)

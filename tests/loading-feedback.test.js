@@ -35,7 +35,7 @@ test("loading feedback delays fast work, preserves toasts and resets across hide
     return declaration[0]
   }).join("\n")
   // Footer sample: "id: footerStatus\n  text: window.toast ? window.toast.title : window.view.title".
-  const footer = source.match(/id: footerStatus\s+[\s\S]*?text: ([^\n]+)/)
+  const footer = source.match(/id: footerStatus\s+[\s\S]*?text: ([^\n]+(?:\n[ \t]+:[^\n]+)*)/)
   assert.ok(footer, "missing footer status binding")
   const env = { ...process.env, HOME: root, TMPDIR: root, QT_QPA_PLATFORM: "offscreen", QML_DISABLE_DISK_CACHE: "1" }
   for (const key of ["XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR"]) {
@@ -48,6 +48,7 @@ import Quickshell
 ShellRoot {
   id: window
   property QtObject backend: QtObject { property bool loading: false }
+  property bool grid: false
   property bool shown: false
   property var toast: null
   property var view: ({ title: "omacast" })

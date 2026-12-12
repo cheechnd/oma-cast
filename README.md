@@ -103,6 +103,8 @@ An empty search shows **Favorites**, **Suggestions** (what you use most), **Comm
 Type, and you get ranked **Results**, a **Calculator** answer when the query is math, and `Use "<query>" with…`
 web searches at the end. `Ctrl+P` filters the root to All, Applications or Commands.
 
+- **Windows.** Search by title or app class. Type `win ` (with a space) to browse open windows,
+  most recently focused first. `↵` switches to the selected window across workspaces and monitors.
 - **Applications.** `↵` on an app focuses its most recently used window, switching to its workspace, raising
   it on floating workspaces and restoring it from the dock if it's minimized. It only launches the app when no
   window is open. Windows are matched by desktop id, `StartupWMClass`, or the URL Chromium and Brave web apps

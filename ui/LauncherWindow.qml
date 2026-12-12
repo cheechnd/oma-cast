@@ -886,6 +886,10 @@ PanelWindow {
 
   Connections {
     target: window.backend
+    function onDesktopRefreshed() {
+      if (window.shown && window.atRoot && window.query && window.rootFilter === "all" && !window.actionPanelOpen && !window.alert)
+        window.rebuild(false)
+    }
     function onCandidatesRevisionChanged() { if (window.shown && !window.actionPanelOpen && !window.alert) window.rebuild(false) }
     // Exchange rates or zone offsets arrived: re-evaluate a calculation on screen.
     function onCalculatorRevisionChanged() { if (window.shown && !window.actionPanelOpen && window.query) window.rebuild(false) }

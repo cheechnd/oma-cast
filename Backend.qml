@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import qs.Commons
+import "core/DesktopSearch.js" as DesktopSearch
 import "core/Rpc.js" as Rpc
 import "core/Paths.js" as Paths
 import "core/Log.js" as Log
@@ -55,6 +56,18 @@ Item {
   function callSync(method, data) { return Rpc.callSync(backend.registry, method, data) }
   function cancelSearch() { nativeSearch.cancel(); emojiSearch.cancel() }
 
+  function desktopQuery(data) {
+    return backend.desktop === "hyprland" && data && (!data.view || data.view.kind === "root")
+      && (!data.filter || data.filter === "all") && !!data.query
+  }
+
+  signal desktopRefreshed()
+  DesktopSource {
+    id: desktopSource
+    apps: backend.candidates
+    onRefreshed: backend.desktopRefreshed()
+  }
+
   function searchAsync(data, callback) {
     nativeSearch.cancel()
     var query = String(data && data.query || "").trim()
@@ -65,7 +78,7 @@ Item {
       })
       return
     }
-    if (!query || (view && view.kind !== "root")) {
+    if (!query || (view && view.kind !== "root") || (desktopQuery(data) && DesktopSearch.prefix(data.query))) {
       callback(backend.callSync("rootSearch.search", data))
       return
     }
@@ -672,8 +685,13 @@ Item {
         else if (view && view.kind === "calculator-history") sections = RootSearch.historySections(calculatorStore.doc.history, query, ctx.nowMs, Calculator.filterHistory)
         else {
           ctx.filter = String(data && data.filter || "all")
-          if (query.trim() && ctx.filter === "all") ctx.calculation = backend.calculate(query)
-          sections = RootSearch.rootSections(backend.candidates, query, ctx, backend.deps)
+          var live = backend.desktopQuery(data)
+          if (live && DesktopSearch.prefix(query)) sections = []
+          else {
+            if (query.trim() && ctx.filter === "all") ctx.calculation = backend.calculate(query)
+            sections = RootSearch.rootSections(backend.candidates, query, ctx, backend.deps)
+          }
+          if (live) sections = DesktopSearch.merge(sections, query, desktopSource.windows)
         }
         if (view && view.kind === "emoji") return sections
         return sections.map(function(s) {
@@ -682,6 +700,10 @@ Item {
       },
       getActions: function(data) {
         var rowId = String(data && data.id || "")
+        if (/^(window):/.test(rowId)) {
+          var item = desktopSource.lookup(rowId)
+          return item ? RootSearch.actionsFor(item) : []
+        }
         if (rowId === RootSearch.CALCULATOR_ID) return RootSearch.actionsFor({ kind: "calculator" })
         if (rowId.indexOf("calculator-history:") === 0) return RootSearch.actionsFor({ kind: "calculator-history" })
         if (rowId.indexOf("theme:") === 0) {
@@ -707,6 +729,10 @@ Item {
       getItemInfo: function(data) {
         var rowId = String(data && data.id || "")
         var nowMs = Date.now()
+        if (/^(window):/.test(rowId)) {
+          var item = desktopSource.lookup(rowId)
+          return item ? RootSearch.aboutFor(item, nowMs) : []
+        }
         if (rowId === RootSearch.CALCULATOR_ID) {
           var calc = backend.calculate(String(data.query || ""))
           return calc ? RootSearch.aboutFor(RootSearch.calculatorCandidate(calc), nowMs) : []
@@ -732,6 +758,15 @@ Item {
         return RootSearch.aboutFor(candidate, nowMs)
       },
       performAction: function(data) {
+        if (data && /^(window):/.test(data.id)) {
+          var item = desktopSource.lookup(data.id)
+          if (!item) throw new Error("Result no longer available")
+          if (data.action && data.action !== "open") throw new Error("Unsupported action")
+          if (item.kind === "window") {
+            appFocuser.focusWindow(item.address, item.minimized)
+            return { close: true }
+          }
+        }
         if (data && String(data.id).indexOf("theme:") === 0) {
           var theme = backend.themeEntry(data.id)
           if (!theme) throw new Error("No such theme")
@@ -869,6 +904,7 @@ Item {
   Component.onDestruction: { settingsStore.flush(); frecencyStore.flush(); calculatorStore.flush(); emojiStore.flush(); clipboardStore.flush() }
   onNotification: function(method, data) {
     if (method === "window.visibilityChanged" && data && data.visible) {
+      if (backend.desktop === "hyprland") desktopSource.refresh()
       menuSource.refresh()
       scriptSource.refresh()
       calculatorData.refresh()
