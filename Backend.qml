@@ -61,10 +61,12 @@ Item {
       && (!data.filter || data.filter === "all") && !!data.query
   }
 
+  readonly property var commandShortcuts: desktopSource.shortcuts
   signal desktopRefreshed()
   DesktopSource {
     id: desktopSource
     apps: backend.candidates
+    menuTree: menuSource.tree
     onRefreshed: backend.desktopRefreshed()
   }
 
@@ -691,7 +693,7 @@ Item {
             if (query.trim() && ctx.filter === "all") ctx.calculation = backend.calculate(query)
             sections = RootSearch.rootSections(backend.candidates, query, ctx, backend.deps)
           }
-          if (live) sections = DesktopSearch.merge(sections, query, desktopSource.windows)
+          if (live) sections = DesktopSearch.merge(sections, query, desktopSource.windows, desktopSource.bindings, backend.commandShortcuts)
         }
         if (view && view.kind === "emoji") return sections
         return sections.map(function(s) {
@@ -700,7 +702,7 @@ Item {
       },
       getActions: function(data) {
         var rowId = String(data && data.id || "")
-        if (/^(window):/.test(rowId)) {
+        if (/^(window|binding):/.test(rowId)) {
           var item = desktopSource.lookup(rowId)
           return item ? RootSearch.actionsFor(item) : []
         }
@@ -729,7 +731,7 @@ Item {
       getItemInfo: function(data) {
         var rowId = String(data && data.id || "")
         var nowMs = Date.now()
-        if (/^(window):/.test(rowId)) {
+        if (/^(window|binding):/.test(rowId)) {
           var item = desktopSource.lookup(rowId)
           return item ? RootSearch.aboutFor(item, nowMs) : []
         }
@@ -758,7 +760,7 @@ Item {
         return RootSearch.aboutFor(candidate, nowMs)
       },
       performAction: function(data) {
-        if (data && /^(window):/.test(data.id)) {
+        if (data && /^(window|binding):/.test(data.id)) {
           var item = desktopSource.lookup(data.id)
           if (!item) throw new Error("Result no longer available")
           if (data.action && data.action !== "open") throw new Error("Unsupported action")
@@ -766,6 +768,8 @@ Item {
             appFocuser.focusWindow(item.address, item.minimized)
             return { close: true }
           }
+          backend.copyText(item.typeLabel)
+          return { toast: { style: "success", title: "Shortcut copied" } }
         }
         if (data && String(data.id).indexOf("theme:") === 0) {
           var theme = backend.themeEntry(data.id)

@@ -1168,6 +1168,7 @@ PanelWindow {
         boundsBehavior: Flickable.StopAtBounds
 
         delegate: ResultRow {
+          commandShortcut: window.backend.commandShortcuts[itemId] || ""
           Component.onCompleted: selected = index === window.selectedIndex
           ListView.onReused: selected = index === window.selectedIndex
           ListView.onPooled: selected = false

@@ -105,6 +105,9 @@ web searches at the end. `Ctrl+P` filters the root to All, Applications or Comma
 
 - **Windows.** Search by title or app class. Type `win ` (with a space) to browse open windows,
   most recently focused first. `↵` switches to the selected window across workspaces and monitors.
+- **Keybindings.** Search by description or shortcut, such as `dictation` or `Super+Period`.
+  Matching commands show their shortest shortcut inline. Type `keys ` to browse all described Hyprland
+  bindings, including your custom ones. `↵` on a keybinding copies the shortcut.
 - **Applications.** `↵` on an app focuses its most recently used window, switching to its workspace, raising
   it on floating workspaces and restoring it from the dock if it's minimized. It only launches the app when no
   window is open. Windows are matched by desktop id, `StartupWMClass`, or the URL Chromium and Brave web apps

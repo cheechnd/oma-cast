@@ -14,6 +14,7 @@ Item {
   required property string glyphFont
   required property string iconName
   required property string typeLabel
+  property string commandShortcut: ""
   required property string alias
   required property bool checked
   required property bool iconless
@@ -269,10 +270,27 @@ Item {
         font.pixelSize: Math.round(Style.font.body * row.zoom)
       }
 
+      Loader {
+        id: chord
+        anchors.verticalCenter: parent.verticalCenter
+        active: !!row.commandShortcut || row.itemId.startsWith("binding:")
+        visible: active
+        sourceComponent: KeyHint {
+          keys: (row.commandShortcut || row.typeLabel).replace(/ /g, "\u00a0").replace(/\+/g, " ")
+          color: row.look.foreground
+          fontFamily: row.look.fontFamily
+          pixelSize: Math.round(Style.font.bodySmall * row.zoom)
+          zoom: row.zoom
+        }
+      }
+
       Text {
+        visible: !chord.active
         anchors.verticalCenter: parent.verticalCenter
         textFormat: Text.PlainText
         text: row.typeLabel
+        width: Math.min(implicitWidth, row.width * 0.35)
+        elide: Text.ElideRight
         color: row.look.foreground
         opacity: 0.45
         font.family: row.look.fontFamily

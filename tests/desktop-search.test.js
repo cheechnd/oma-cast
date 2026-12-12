@@ -10,8 +10,13 @@ const clients = [
   { address: "0x33", title: "Other", class: "Terminal", initialClass: "foot", workspace: { name: "special:minimized" } }
 ]
 const windows = Desktop.windows(clients, [editor], Root.windowClassKeys)
+const bindings = Desktop.bindings([
+  { description: "Toggle dictation", key: "SPACE", modmask: 8, arg: "private" },
+  { description: "Focus editor", key: "PERIOD", modmask: 65, submap: "work" },
+  { description: "Move window", keycode: 10, modmask: 68 }
+])
 const fallback = { id: "fallback-commands", rows: [] }
-const search = q => Desktop.merge([fallback], q, windows)
+const search = q => Desktop.merge([fallback], q, windows, bindings)
 const ids = q => search(q)[0].rows.map(r => r.candidate.id)
 
 test("win requires a space and searches titles and classes in focus order", () => {
@@ -33,4 +38,69 @@ test("window rows preserve identity, icon, workspace and restore state", () => {
     { ...clients[0], address: "0x1;bad" }], [], Root.windowClassKeys), [])
   assert.deepEqual(Root.actionsFor(windows[0]).map(a => a.title), ["Focus Window"])
   assert.equal(Root.actionsFor(editor)[1].id, "open-new")
+})
+
+test("binding descriptions and chords are searchable without exposing command arguments", () => {
+  assert.deepEqual(ids("dictation"), ids("keys ALT+space"))
+  assert.deepEqual(ids("keys super shift period"), [bindings[1].id])
+  assert.equal(bindings[1].typeLabel, "Super+Shift+.")
+  assert.equal(bindings[2].typeLabel, "Super+Ctrl+1")
+  assert.deepEqual(search("keys notes"), [])
+  assert.equal(ids("keys ").length, 3)
+  assert.ok(!JSON.stringify(bindings).includes("private"))
+  assert.deepEqual(Root.actionsFor(bindings[0]).map(a => a.title), ["Copy Shortcut"])
+})
+
+test("deduplicate shortcuts, skip hardware switches and avoid duplicate modifiers", () => {
+  const alt = { description: "Push to talk", key: "Alt_R", modmask: 8 }
+  const rows = Desktop.bindings([null, {}, alt, alt, { ...alt, key: "switch:on:Lid Switch" }])
+  assert.deepEqual(rows.map(r => r.typeLabel), ["Right Alt"])
+})
+
+test("live matches preserve ranked order, calculator and fallbacks without mutating the index", () => {
+  const rows = Array.from({ length: 10 }, (_, i) => ({ candidate: { id: i } }))
+  const sections = [{ id: "calculator", rows: [] }, { id: "results", rows }, fallback]
+  const mix = q => Desktop.merge(sections, q, windows, bindings)
+  assert.equal(mix(""), sections)
+  assert.equal(mix("unrelated"), sections)
+  const out = mix("editor")
+  assert.deepEqual(out.map(s => s.id), ["calculator", "results", "windows", "bindings", "more", "fallback-commands"])
+  assert.deepEqual(out[1].rows.concat(out[4].rows), rows)
+  assert.equal(rows.length, 10)
+  assert.deepEqual(mix("win editor").map(s => s.id), ["windows"])
+})
+
+test("command hints resolve exact actions, menu aliases and panels, never duplicate labels", () => {
+  const Menu = require("../core/OmarchyMenu.js")
+  const tree = Menu.buildTree(Menu.parse(JSON.stringify({
+    "trigger.capture": { label: "Capture", aliases: ["capture"] },
+    "trigger.capture.screenshot": { label: "Screenshot", action: "omarchy-capture-screenshot" },
+    "trigger.clipboard": { label: "Clipboard", action: "omarchy-shell shell summon omarchy.clipboard" },
+    "learn.keybindings": { label: "Keybindings", action: "show-keys" },
+    "setup.keybindings": { label: "Keybindings", action: "edit-keys" }
+  })).items)
+  const shortcuts = Desktop.commandShortcuts([
+    'SUPER + K  → Keybindings\tlua\thl.dsp.global("omarchy:menu.learn.keybindings")',
+    'SUPER CTRL + C → Capture menu\tlua\thl.dsp.global("omarchy:menu.capture")',
+    'SUPER CTRL + V → Clipboard manager\tlua\thl.dsp.global("omarchy:panel.omarchy.clipboard")',
+    'SUPER CTRL ALT + C → Screenshot\texec\tomarchy-capture-screenshot',
+    'PRINT → Screenshot\texec\tomarchy-capture-screenshot',
+    'A → Screenshot\texec\tomarchy-capture-screenshot region',
+    'SUPER + SPACE → Omarchy menu\tlua\thl.dsp.global("omarchy:menu.root")',
+    'invalid'
+  ].join("\n"), tree)
+  assert.deepEqual({ ...shortcuts }, {
+    "omarchy:learn.keybindings": "Super+K",
+    "omarchy:trigger.capture": "Super+Ctrl+C",
+    "omarchy:trigger.capture.screenshot": "Print",
+    "omarchy:trigger.clipboard": "Super+Ctrl+V",
+    "builtin:omarchy-menu": "Super+Space"
+  })
+})
+
+test("inline shortcuts suppress duplicate binding rows only in mixed searches", () => {
+  const sections = [{ id: "results", rows: [{ candidate: { id: "dictate" } }] }, fallback]
+  const merge = query => Desktop.merge(sections, query, [], bindings, { dictate: "Alt+Space" })
+  assert.equal(merge("dictation"), sections)
+  assert.equal(merge("keys dictation")[0].rows[0].candidate.typeLabel, "Alt+Space")
 })

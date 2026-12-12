@@ -1,6 +1,6 @@
 // Live results never enter the app index, learned terms or search history.
 function prefix(query) {
-  var match = /^\s*(win)\s+/i.exec(query)
+  var match = /^\s*(win|keys)\s+/i.exec(query)
   return match ? match[1].toLowerCase() : ""
 }
 
@@ -34,6 +34,104 @@ function windows(clients, apps, classKeys) {
   return rows.sort(function(a, b) { return a.recency - b.recency })
 }
 
+var modifiers = [[64, "Super"], [4, "Ctrl"], [8, "Alt"], [1, "Shift"], [128, "AltGr"]]
+var physicalKeys = { 20: "-", 21: "=", 34: "[", 35: "]", 49: "`" }
+var keyNames = { RETURN: "Enter", PERIOD: ".", COMMA: ",", SLASH: "/", ESCAPE: "Esc",
+  "MOUSE:272": "Left Click", "MOUSE:273": "Right Click", MOUSE_UP: "Scroll Up", MOUSE_DOWN: "Scroll Down" }
+
+function shortcut(bind) {
+  var keys = []
+  var key = bind.key
+  if (!key && bind.keycode) {
+    // Omarchy binds workspaces by physical number-row position.
+    key = bind.keycode >= 10 && bind.keycode <= 19 ? String((bind.keycode - 9) % 10) : physicalKeys[bind.keycode] || "Code " + bind.keycode
+  }
+  if (!key) return ""
+  var side = /^(Alt|Shift|Control|Super)_([LR])$/.exec(key)
+  var modifier = side && (side[1] === "Control" ? "Ctrl" : side[1])
+  modifiers.forEach(function(pair) {
+    if ((bind.modmask & pair[0]) && modifier !== pair[1]) keys.push(pair[1])
+  })
+  if (side) key = (side[2] === "R" ? "Right " : "Left ") + modifier
+  else if (keyNames[key.toUpperCase()]) key = keyNames[key.toUpperCase()]
+  else if (/^[A-Z]{2,}$/.test(key)) key = key[0] + key.slice(1).toLowerCase()
+  keys.push(key)
+  return keys.join("+")
+}
+
+function bindings(binds) {
+  var seen = Object.create(null), rows = []
+  binds.forEach(function(b) {
+    if (!b || !b.description || /^switch:/.test(b.key)) return
+    var chord = shortcut(b)
+    if (!chord) return
+    var submap = b.submap || ""
+    var id = "binding:" + JSON.stringify([submap, chord, b.description])
+    if (seen[id]) return
+    seen[id] = true
+    rows.push({ id: id, kind: "binding", title: b.description, subtitle: submap,
+      typeLabel: chord, glyph: "", fields: [b.description, chord, b.key || "", submap].map(normalize) })
+  })
+  return rows
+}
+
+// Lua bindings have opaque numeric arguments in hyprctl. Omarchy resolves
+// them in --records. Treat dispatcher strings as data, never execute them.
+function commandShortcuts(records, tree) {
+  var result = Object.create(null)
+  if (!records) return result
+  var actions = Object.create(null), aliases = Object.create(null)
+  tree.order.forEach(function(id) {
+    var item = tree.items[id]
+    if (item.action) {
+      if (!actions[item.action]) actions[item.action] = []
+      actions[item.action].push("omarchy:" + id)
+    }
+    item.aliases.forEach(function(alias) {
+      var key = alias.toLowerCase().replace(/_/g, "-")
+      if (!aliases[key]) aliases[key] = id
+    })
+  })
+
+  function add(id, chord) {
+    // Show the shortest binding inline. All alternatives remain in keys.
+    if (!result[id] || result[id].length > chord.length) result[id] = chord
+  }
+  function action(command, chord) {
+    var ids = actions[command] || []
+    ids.forEach(function(id) { add(id, chord) })
+  }
+  records.split("\n").forEach(function(line) {
+    var parts = line.split("\t")
+    if (parts.length !== 3) return
+    if (parts[0].indexOf("→") < 0) return
+    var label = parts[0].split("→")[0].trim()
+    var split = label.split(/\s+\+\s+/)
+    var mods = split.length === 2 ? split[0].split(/\s+/) : []
+    var mask = 0
+    modifiers.forEach(function(pair) { if (mods.indexOf(pair[1].toUpperCase()) >= 0) mask |= pair[0] })
+    var chord = shortcut({ key: split.pop(), modmask: mask })
+    if (!chord) return
+    if (parts[1] === "exec") return action(parts[2], chord)
+    if (parts[1] !== "lua") return
+    var global = /^hl\.dsp\.global\("([^"]+)"\)$/.exec(parts[2])
+    if (!global) return
+    var target = global[1]
+    if (target === "omacast:clipboard") add("builtin:clipboard-history", chord)
+    else if (target === "omacast:emoji") add("builtin:emoji-picker", chord)
+    else if (target === "omacast:theme") add("builtin:switch-theme", chord)
+    else if (target.startsWith("omarchy:panel.")) action("omarchy-shell shell summon " + target.slice(14), chord)
+    else if (target.startsWith("omarchy:menu.")) {
+      var route = target.slice(13).toLowerCase().replace(/_/g, "-")
+      var id = tree.items[route] ? route : aliases[route] || route
+      if (id === "root") add("builtin:omarchy-menu", chord)
+      else if (id === "appearance.theme") add("builtin:switch-theme", chord)
+      else add("omarchy:" + id, chord)
+    }
+  })
+  return result
+}
+
 function normalize(text) {
   return text.toLowerCase().replace(/\+/g, " ").replace(/\s+/g, " ").trim()
 }
@@ -51,7 +149,7 @@ function matches(items, q, limit) {
   return exact.concat(phrase, partial).slice(0, limit)
 }
 
-function merge(sections, query, windows) {
+function merge(sections, query, windows, bindings, shortcuts) {
   var mode = prefix(query)
   var q = normalize(mode ? query.replace(/^\s*\w+\s+/, "") : query)
   if (!mode && !q) return sections
@@ -60,7 +158,20 @@ function merge(sections, query, windows) {
     var hits = matches(items, q, mode ? items.length : 4)
     if (hits.length) live.push({ id: id, title: title, rows: hits.map(function(c) { return { candidate: c } }) })
   }
-  add("windows", "Windows", windows)
+  if (mode !== "keys") add("windows", "Windows", windows)
+  if (mode === "keys") add("bindings", "Keybindings", bindings)
+  else if (!mode && q.length >= 2) {
+    // A chord already visible on its command needs no second row.
+    var shown = Object.create(null)
+    if (shortcuts) sections.forEach(function(section) {
+      if (section.id !== "results") return
+      section.rows.slice(0, 4).forEach(function(row) {
+        var chord = shortcuts[row.candidate.id]
+        if (chord) shown[chord] = true
+      })
+    })
+    add("bindings", "Keybindings", bindings.filter(function(b) { return b.subtitle || !shown[b.typeLabel] }))
+  }
   if (mode) return live
   if (!live.length) return sections
 
@@ -80,4 +191,4 @@ function merge(sections, query, windows) {
   return result.concat(live)
 }
 
-if (typeof module !== "undefined") module.exports = { prefix, windows, merge }
+if (typeof module !== "undefined") module.exports = { prefix, windows, bindings, commandShortcuts, merge }
