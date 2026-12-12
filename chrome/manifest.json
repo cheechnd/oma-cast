@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "omacast Tabs",
+  "version": "1.0.0",
+  "description": "Search and switch open Chrome tabs from omacast.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApdwrF07nGeJjP/TlJYtdD0LDsxrrh5BN13vNWZXw2/6THf8a+xJtbaSA6MhPAbuZTXw4sg4+g8HOqerzkJC8A2WeZauLG2WD+Z+sFyBN0C5JAIltvxF3wwyt2JVJx1viUUhzu0alZXswpDgjy7v9RYTAZbbPOcrK1JPEs90w3k8Cvn+Cnmoz9YEqYmAz1zydHeMdpTh/yDwShvyS8UEW+P/5Fp/srscMvsPnG9zstINfSS4MwNSNEpE52q+8MhR7OFQZN5DmFJETwFvBnMk7g+ztkH9NxqF9GbLqe4z2QObzKuSwapURa1pa2An+0KN3ptn0nLpjNYG3AXhCToQiTQIDAQAB",
+  "incognito": "not_allowed",
+  "permissions": ["tabs", "tabGroups", "nativeMessaging", "alarms"],
+  "background": { "service_worker": "worker.js" }
+}

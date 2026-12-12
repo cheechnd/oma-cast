@@ -61,11 +61,16 @@ Item {
       && (!data.filter || data.filter === "all") && !!data.query
   }
 
+  readonly property bool chromeConnected: desktopSource.connected
   readonly property var commandShortcuts: desktopSource.shortcuts
   signal desktopRefreshed()
   DesktopSource {
     id: desktopSource
     apps: backend.candidates
+    socketPath: backend.paths.runtime + "/tabs.sock"
+    ready: backend.directoriesReady
+    onFocusRequested: function(address, minimized) { appFocuser.focusWindow(address, minimized) }
+    onTabFailed: backend.emit("tabs.failed", {})
     menuTree: menuSource.tree
     onRefreshed: backend.desktopRefreshed()
   }
@@ -623,6 +628,7 @@ Item {
           ready: backend.ready,
           uptimeMs: Date.now() - backend.startedAt,
           candidates: backend.candidates.length,
+          chromeConnected: backend.chromeConnected,
           appLibrary: !!backend.appLibrary,
           methods: Rpc.methods(backend.registry)
         }
@@ -693,7 +699,7 @@ Item {
             if (query.trim() && ctx.filter === "all") ctx.calculation = backend.calculate(query)
             sections = RootSearch.rootSections(backend.candidates, query, ctx, backend.deps)
           }
-          if (live) sections = DesktopSearch.merge(sections, query, desktopSource.windows, desktopSource.bindings, backend.commandShortcuts)
+          if (live) sections = DesktopSearch.merge(sections, query, desktopSource.windows, desktopSource.bindings, backend.commandShortcuts, desktopSource.tabs)
         }
         if (view && view.kind === "emoji") return sections
         return sections.map(function(s) {
@@ -702,7 +708,7 @@ Item {
       },
       getActions: function(data) {
         var rowId = String(data && data.id || "")
-        if (/^(window|binding):/.test(rowId)) {
+        if (/^(window|binding|tab):/.test(rowId)) {
           var item = desktopSource.lookup(rowId)
           return item ? RootSearch.actionsFor(item) : []
         }
@@ -731,7 +737,7 @@ Item {
       getItemInfo: function(data) {
         var rowId = String(data && data.id || "")
         var nowMs = Date.now()
-        if (/^(window|binding):/.test(rowId)) {
+        if (/^(window|binding|tab):/.test(rowId)) {
           var item = desktopSource.lookup(rowId)
           return item ? RootSearch.aboutFor(item, nowMs) : []
         }
@@ -760,10 +766,14 @@ Item {
         return RootSearch.aboutFor(candidate, nowMs)
       },
       performAction: function(data) {
-        if (data && /^(window|binding):/.test(data.id)) {
+        if (data && /^(window|binding|tab):/.test(data.id)) {
           var item = desktopSource.lookup(data.id)
           if (!item) throw new Error("Result no longer available")
           if (data.action && data.action !== "open") throw new Error("Unsupported action")
+          if (item.kind === "tab") {
+            desktopSource.activate(item)
+            return { close: true }
+          }
           if (item.kind === "window") {
             appFocuser.focusWindow(item.address, item.minimized)
             return { close: true }

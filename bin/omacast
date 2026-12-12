@@ -43,6 +43,8 @@ Setup
                          (a development checkout is also linked into omarchy-shell)
   uninstall              Disable and remove the plugin, offering to remove the hotkey
   setup hyprland [--yes] Bind Alt+Space to the launcher in ~/.config/hypr/omacast.lua
+  setup chrome           Register the optional Chrome tab bridge
+  setup remove-chrome    Unregister the Chrome tab bridge
   build-search           Build the optional flea-search helper (needs Rust/cargo)
   doctor                 Check that the pieces are in place
 
@@ -162,6 +164,9 @@ cmd_uninstall() {
   local assume_yes=0
   [[ ${1:-} == --yes || ${1:-} == -y ]] && assume_yes=1
 
+  if [[ -f ${XDG_CONFIG_HOME:-$HOME/.config}/google-chrome/NativeMessagingHosts/dev.omacast.tabs.json ]]; then
+    "$repo/bin/omacast-tabs" remove && echo "Unregistered the Chrome bridge. Remove omacast Tabs in chrome://extensions."
+  fi
   if [[ -L $cli_link && $(readlink -f "$cli_link") == "$self" ]]; then
     rm "$cli_link" && echo "removed $cli_link"
   fi
@@ -366,8 +371,10 @@ case "${1:-}" in
   dev) cmd_dev ;;
   setup)
     case "${2:-}" in
+      chrome) "$repo/bin/omacast-tabs" install ;;
+      remove-chrome) "$repo/bin/omacast-tabs" remove ;;
       hyprland) cmd_setup_hyprland "${3:-}" ;;
-      *) die "usage: omacast setup hyprland [--yes]" ;;
+      *) die "usage: omacast setup {hyprland [--yes]|chrome|remove-chrome}" ;;
     esac
     ;;
   doctor) cmd_doctor ;;

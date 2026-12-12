@@ -7,6 +7,83 @@ import "../core/RootSearch.js" as RootSearch
 Item {
   id: source
   required property var apps
+  required property string socketPath
+  required property bool ready
+  property var sessions: ({})
+  property int serial: 0
+  property var tabs: []
+  property bool connected: false
+  property var pendingTab: null
+  signal focusRequested(string address, bool minimized)
+  signal tabFailed()
+
+  function updateTabs() {
+    source.connected = Object.keys(source.sessions).length > 0
+    var rows = []
+    for (var id in source.sessions) rows = rows.concat(source.sessions[id].rows)
+    source.tabs = rows.sort(function(a, b) { return b.recency - a.recency })
+    source.refreshed()
+  }
+
+  function activate(tab) {
+    var peer = source.sessions[tab.session]
+    if (!peer || !peer.connected) throw new Error("Chrome disconnected")
+    var current = peer.rows.find(function(t) { return t.windowId === tab.windowId && t.active })
+    source.pendingTab = { id: tab.id, window: current && DesktopSearch.browserWindow(source.windows, current.title) }
+    timeout.restart()
+    peer.write(JSON.stringify({ activate: tab.tabId }) + "\n")
+    peer.flush()
+  }
+
+  function finish(id, ok) {
+    if (!source.pendingTab || source.pendingTab.id !== id) return
+    timeout.stop()
+    var target = source.pendingTab.window
+    source.pendingTab = null
+    if (!ok) source.tabFailed()
+    else if (target) source.focusRequested(target.address, target.minimized)
+  }
+
+  Timer {
+    id: timeout
+    interval: 2500
+    onTriggered: if (source.pendingTab) source.finish(source.pendingTab.id, false)
+  }
+
+  SocketServer {
+    active: source.ready
+    path: source.socketPath
+    handler: Socket {
+      id: peer
+      property int session: 0
+      property var rows: []
+      parser: SplitParser {
+        onRead: function(line) {
+          var msg
+          try { msg = JSON.parse(line) } catch (e) { return }
+          if (!msg) return
+          if (Array.isArray(msg.tabs)) {
+            if (!peer.session) {
+              peer.session = ++source.serial
+              source.sessions[peer.session] = peer
+            }
+            peer.rows = DesktopSearch.browserTabs(msg.tabs, peer.session)
+            source.updateTabs()
+          } else if (msg.activated !== undefined || msg.failed !== undefined) {
+            var ok = msg.activated !== undefined
+            source.finish("tab:" + peer.session + ":" + (ok ? msg.activated : msg.failed), ok)
+          }
+        }
+      }
+      onConnectionStateChanged: {
+        if (!peer.connected && peer.session) {
+          delete source.sessions[peer.session]
+          source.updateTabs()
+        }
+      }
+    }
+  }
+
   required property var menuTree
   readonly property var shortcuts: DesktopSearch.commandShortcuts(records.text, menuTree)
   property var clients: []
@@ -26,7 +103,7 @@ Item {
   }
 
   function lookup(id) {
-    var rows = id.startsWith("window:") ? source.windows : source.bindings
+    var rows = id.startsWith("tab:") ? source.tabs : id.startsWith("window:") ? source.windows : source.bindings
     for (var i = 0; i < rows.length; i++) if (rows[i].id === id) return rows[i]
     return null
   }

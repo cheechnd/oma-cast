@@ -105,6 +105,7 @@ web searches at the end. `Ctrl+P` filters the root to All, Applications or Comma
 
 - **Windows.** Search by title or app class. Type `win ` (with a space) to browse open windows,
   most recently focused first. `↵` switches to the selected window across workspaces and monitors.
+  With [Chrome tabs](#chrome-tabs) connected, `win ` also includes background tabs.
 - **Keybindings.** Search by description or shortcut, such as `dictation` or `Super+Period`.
   Matching commands show their shortest shortcut inline. Type `keys ` to browse all described Hyprland
   bindings, including your custom ones. `↵` on a keybinding copies the shortcut.
@@ -123,6 +124,24 @@ web searches at the end. `Ctrl+P` filters the root to All, Applications or Comma
   cancels).
 - **Feedback.** Results show toasts in the footer (`Ctrl+T` opens their actions, such as Undo after disabling a
   command or Copy Error Message after a failure), and a HUD through Omarchy's OSD when the window closes.
+
+## Chrome tabs
+
+Run `omacast setup chrome` to register the local Python 3 native messaging host.
+In Google Chrome, go to `chrome://extensions`, turn on Developer mode, choose **Load unpacked**
+and select the **chrome** directory printed by the command. Keep that directory in place.
+Load the extension in each profile you want to search. After updating the extension, click its
+reload button on the extensions page. Allow up to 30 seconds to reconnect after a launcher reload.
+
+Search by title, domain or tab group. Type `tab ` for tabs only, most recently used first.
+Press Enter to expand a collapsed group and activate the selected tab. Chrome focuses the
+window, and omacast also asks Hyprland to focus it when the active title uniquely identifies it.
+Windows with identical titles may require manual workspace selection.
+
+The extension reads tab metadata for normal windows and excludes incognito windows.
+It sends titles, hostnames, group names, IDs and activity metadata over a local socket.
+The index lives in memory. Titles can themselves contain URLs or private information.
+Remove the extension in Chrome and run `omacast setup remove-chrome` to unregister the host.
 
 ## Calculator
 

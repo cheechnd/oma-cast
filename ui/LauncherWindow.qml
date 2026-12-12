@@ -1218,6 +1218,8 @@ PanelWindow {
           text: window.view.kind === "alias" ? window.view.title
             : window.view.kind === "calculator-history" && !window.query ? "No Calculations Yet"
             : window.clipboardView && !window.query && window.clipboardFilter === "all" ? "No Clipboard Entries"
+            : window.atRoot && window.rootFilter === "all" && /^\s*tab\s/i.test(window.query) && !window.backend.chromeConnected
+              ? "Chrome extension disconnected"
             : (window.backend.ready ? "No results" : "Loading…")
           color: window.look.foreground
           font.family: window.look.fontFamily

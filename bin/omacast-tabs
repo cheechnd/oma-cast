@@ -1,0 +1,84 @@
+#!/usr/bin/python3
+"""Relay framed Chrome native messages to omacast's private local socket."""
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import select
+import socket
+import struct
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+NAME = "dev.omacast.tabs"
+
+
+def manifest():
+    key = json.loads((ROOT / "chrome/manifest.json").read_text())["key"]
+    digest = hashlib.sha256(base64.b64decode(key)).hexdigest()[:32]
+    extension = "".join(chr(97 + int(d, 16)) for d in digest)
+    return {"name": NAME, "description": "omacast tab bridge", "type": "stdio",
+            "path": str(Path(__file__).resolve()),
+            "allowed_origins": [f"chrome-extension://{extension}/"]}
+
+
+def setup(remove=False):
+    config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    path = config / "google-chrome/NativeMessagingHosts" / (NAME + ".json")
+    if path.exists() and json.loads(path.read_text()) != manifest():
+        sys.exit(f"Different host already registered at {path}")
+    if remove:
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path.write_text(json.dumps(manifest(), indent=2) + "\n")
+    print("Chrome → Extensions → Developer mode → Load unpacked")
+    print(ROOT / "chrome")
+
+
+def relay():
+    path = os.environ["XDG_RUNTIME_DIR"] + "/omacast/tabs.sock"
+    browser = sys.stdin.buffer.raw
+    with socket.socket(socket.AF_UNIX) as server:
+        server.connect(path)
+        pending = b""
+        while True:
+            ready, _, _ = select.select([server, browser], [], [])
+            if browser in ready:
+                header = browser.read(4)
+                if len(header) != 4:
+                    return
+                size, = struct.unpack("=I", header)
+                if not 0 < size <= 16 * 1024 * 1024:
+                    return
+                payload = bytearray()
+                while len(payload) < size:
+                    block = browser.read(size - len(payload))
+                    if not block:
+                        return
+                    payload.extend(block)
+                if len(payload) != size:
+                    return
+                server.sendall(json.dumps(json.loads(payload), ensure_ascii=False).encode() + b"\n")
+            if server in ready:
+                chunk = server.recv(4096)
+                if not chunk:
+                    return
+                pending += chunk
+                while b"\n" in pending:
+                    line, pending = pending.split(b"\n", 1)
+                    sys.stdout.buffer.write(struct.pack("=I", len(line)) + line)
+                    sys.stdout.buffer.flush()
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] in (["install"], ["remove"]):
+        setup(sys.argv[1] == "remove")
+    elif sys.argv[1:2] == manifest()["allowed_origins"]:
+        try:
+            relay()
+        except (OSError, ValueError):
+            sys.exit(1)
+    else:
+        sys.exit(1)

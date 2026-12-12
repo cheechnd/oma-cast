@@ -1,6 +1,6 @@
 // Live results never enter the app index, learned terms or search history.
 function prefix(query) {
-  var match = /^\s*(win|keys)\s+/i.exec(query)
+  var match = /^\s*(win|keys|tab)\s+/i.exec(query)
   return match ? match[1].toLowerCase() : ""
 }
 
@@ -149,7 +149,32 @@ function matches(items, q, limit) {
   return exact.concat(phrase, partial).slice(0, limit)
 }
 
-function merge(sections, query, windows, bindings, shortcuts) {
+function browserTabs(snapshot, session) {
+  var rows = []
+  snapshot.forEach(function(t) {
+    if (!t || t.incognito || !Number.isInteger(t.id) || t.id < 0 || typeof t.title !== "string") return
+    var domain = String(t.domain || ""), group = String(t.group || "")
+    rows.push({
+      id: "tab:" + session + ":" + t.id, session: session, tabId: t.id, windowId: t.windowId,
+      kind: "tab", title: t.title, subtitle: domain, typeLabel: group || "Chrome",
+      iconName: "google-chrome", active: !!t.active, recency: Number(t.lastAccessed) || 0,
+      fields: [t.title, domain, group].map(normalize)
+    })
+  })
+  return rows.sort(function(a, b) { return b.recency - a.recency })
+}
+
+// Chrome's window IDs are not compositor addresses. Only use an unambiguous
+// title match for the additional Hyprland focus handoff.
+function browserWindow(windows, title) {
+  var found = windows.filter(function(w) {
+    return /^(google-chrome(-stable)?|chromium(-browser)?)$/.test(w.fields[1]) &&
+      (w.title === title || w.title === title + " - Google Chrome" || w.title === title + " - Chromium")
+  })
+  return found.length === 1 ? found[0] : null
+}
+
+function merge(sections, query, windows, bindings, shortcuts, tabs) {
   var mode = prefix(query)
   var q = normalize(mode ? query.replace(/^\s*\w+\s+/, "") : query)
   if (!mode && !q) return sections
@@ -158,7 +183,13 @@ function merge(sections, query, windows, bindings, shortcuts) {
     var hits = matches(items, q, mode ? items.length : 4)
     if (hits.length) live.push({ id: id, title: title, rows: hits.map(function(c) { return { candidate: c } }) })
   }
-  if (mode !== "keys") add("windows", "Windows", windows)
+  if (mode !== "keys" && mode !== "tab") add("windows", "Windows", windows)
+  if (tabs && tabs.length && mode !== "keys") {
+    var visible = live.length ? live[0].rows.map(function(r) { return r.candidate }) : []
+    add("tabs", "Tabs", mode === "tab" ? tabs : tabs.filter(function(t) {
+      return !t.active || !browserWindow(visible, t.title)
+    }))
+  }
   if (mode === "keys") add("bindings", "Keybindings", bindings)
   else if (!mode && q.length >= 2) {
     // A chord already visible on its command needs no second row.
@@ -191,4 +222,4 @@ function merge(sections, query, windows, bindings, shortcuts) {
   return result.concat(live)
 }
 
-if (typeof module !== "undefined") module.exports = { prefix, windows, bindings, commandShortcuts, merge }
+if (typeof module !== "undefined") module.exports = { prefix, windows, bindings, commandShortcuts, browserTabs, browserWindow, merge }

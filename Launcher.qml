@@ -90,6 +90,7 @@ Item {
   Connections {
     target: backend
     function onNotification(method, data) {
+      if (method === "tabs.failed") { launcher.hud("Could not switch tabs. Reopen omacast and try again."); return }
       if (method !== "scriptCommands.finished") return
       if (root.opened && data.mode !== "silent") launcher.showToast(data.style, data.title)
       else launcher.hud(data.title)
