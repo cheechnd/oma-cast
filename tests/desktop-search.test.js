@@ -79,7 +79,7 @@ test("command hints resolve exact actions, menu aliases and panels, never duplic
     "learn.keybindings": { label: "Keybindings", action: "show-keys" },
     "setup.keybindings": { label: "Keybindings", action: "edit-keys" }
   })).items)
-  const shortcuts = Desktop.commandShortcuts([
+  const shortcuts = Desktop.commandShortcuts(Desktop.bindingRecords([
     'SUPER + K  → Keybindings\tlua\thl.dsp.global("omarchy:menu.learn.keybindings")',
     'SUPER CTRL + C → Capture menu\tlua\thl.dsp.global("omarchy:menu.capture")',
     'SUPER CTRL + V → Clipboard manager\tlua\thl.dsp.global("omarchy:panel.omarchy.clipboard")',
@@ -88,7 +88,7 @@ test("command hints resolve exact actions, menu aliases and panels, never duplic
     'A → Screenshot\texec\tomarchy-capture-screenshot region',
     'SUPER + SPACE → Omarchy menu\tlua\thl.dsp.global("omarchy:menu.root")',
     'invalid'
-  ].join("\n"), tree)
+  ].join("\n")).records, tree)
   assert.deepEqual({ ...shortcuts }, {
     "omarchy:learn.keybindings": "Super+K",
     "omarchy:trigger.capture": "Super+Ctrl+C",
@@ -124,8 +124,8 @@ test("notification search shows all six shortcuts including the inline DND toggl
     silence: { label: "Silence Notifications", action },
     restore: { label: "Notifications On", action }
   })).items)
-  const shortcuts = Desktop.commandShortcuts(
-    'SUPER CTRL ALT + COMMA → Toggle silencing notifications\tlua\thl.dsp.global("omarchy:ipc.notifications.toggleDnd")', tree)
+  const shortcuts = Desktop.commandShortcuts(Desktop.bindingRecords(
+    'SUPER CTRL ALT + COMMA → Toggle silencing notifications\tlua\thl.dsp.global("omarchy:ipc.notifications.toggleDnd")').records, tree)
   assert.equal(shortcuts["omarchy:silence"], "Super+Ctrl+Alt+,")
   assert.equal(shortcuts["omarchy:restore"], "Super+Ctrl+Alt+,")
   const keys = Desktop.bindings([64, 65, 68, 72, 73, 76].map(modmask => ({
@@ -136,4 +136,39 @@ test("notification search shows all six shortcuts including the inline DND toggl
   const chords = mixed[1].rows.map(row => row.candidate.typeLabel)
   assert.deepEqual(chords, keys.slice(0, 5).map(k => k.typeLabel))
   assert.equal(Desktop.merge([], "keys notification", [], keys, shortcuts)[0].rows.length, 6)
+})
+
+test("Enter runs the resolved shortcut and Ctrl+C copies it without exposing dispatcher arguments", () => {
+  const index = Desktop.bindingRecords([
+    'SUPER SHIFT ALT + COMMA → Open notification history\tlua\thl.dsp.global("omarchy:ipc.notifications.showHistory")',
+    'SUPER + W / SUPER + Q → Close window\tlua\thl.dsp.window.close()',
+    'SUPER + A → App\texec\tapp --private\targument'
+  ].join("\n"))
+  const rows = Desktop.bindings([
+    { key: "comma", modmask: 73, description: "Open notification history" },
+    { key: "W", modmask: 64, description: "Close window" },
+    { key: "Q", modmask: 64, description: "Close window" },
+    { key: "A", modmask: 64, description: "App" }
+  ], index.dispatchers)
+  assert.ok(rows.every(r => r.runnable))
+  assert.deepEqual(Root.actionsFor(rows[0]).map(a => [a.id, a.shortcut]), [["open", "↵"], ["copy-shortcut", "Ctrl C"]])
+  assert.deepEqual(index.dispatchers[rows[0].id], ["omarchy-menu-keybindings", "--dispatch", "lua",
+    'hl.dsp.global("omarchy:ipc.notifications.showHistory")'])
+  assert.deepEqual(index.dispatchers[rows[1].id], index.dispatchers[rows[2].id])
+  assert.equal(index.dispatchers[rows[3].id][3], "app --private\targument")
+  assert.doesNotMatch(JSON.stringify(rows), /hl\.dsp|--private/)
+})
+
+test("ambiguous, missing and mismatched dispatch records only offer copying", () => {
+  const index = Desktop.bindingRecords([
+    'SUPER + A → App\texec\tfirst',
+    'SUPER + A → App\texec\tsecond',
+    'SUPER + B → App\tlua\t',
+    'SUPER + C → Other\texec\tother',
+    'SUPER + D → App\texec\tdefault'
+  ].join("\n"))
+  const rows = Desktop.bindings(["A", "B", "C", "D"].map(key => ({
+    key, modmask: 64, description: "App", submap: key === "D" ? "other" : ""
+  })), index.dispatchers)
+  for (const row of rows) assert.deepEqual(Root.actionsFor(row).map(a => a.id), ["copy-shortcut"])
 })

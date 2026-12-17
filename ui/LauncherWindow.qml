@@ -519,6 +519,12 @@ PanelWindow {
       var missing = RootSearch.missingArgument(window.argDefs, window.argValues)
       if (missing >= 0) { window.argFocus = missing; return }
     }
+    // Pointer activation and numbered selection also use the primary action.
+    if (actionId === "open" && window.selectedRow.itemId.startsWith("binding:")) {
+      var primary = window.actionsForSelected()[0]
+      if (!primary) return
+      actionId = primary.id
+    }
     window.request({ id: window.selectedRow.itemId, action: actionId, query: window.query, arguments: window.argValues })
   }
 
@@ -860,6 +866,7 @@ PanelWindow {
       if (key === Qt.Key_PageUp) { window.move(-8); return true }
       if (key === Qt.Key_PageDown) { window.move(8); return true }
       if (ctrl && shift && key === Qt.Key_F) { window.performIfOffered(["favorite-add", "favorite-remove"]); return true }
+      if (ctrl && !shift && !alt && !meta && key === Qt.Key_C && window.performIfOffered(["copy-shortcut"])) return true
       if (ctrl && shift && key === Qt.Key_C) { window.performIfOffered(["copy-command", "copy-id", "copy-question-answer", "copy-name"]); return true }
       if (ctrl && shift && key === Qt.Key_D) { window.performIfOffered(["delete-all-entries", "clear-recent"]); return true }
       if (ctrl && key === Qt.Key_D) { window.performIfOffered(["delete-entry", "remove-recent"]); return true }

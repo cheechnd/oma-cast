@@ -36,7 +36,8 @@ function windows(clients, apps, classKeys) {
 
 var modifiers = [[64, "Super"], [4, "Ctrl"], [8, "Alt"], [1, "Shift"], [128, "AltGr"]]
 var physicalKeys = { 20: "-", 21: "=", 34: "[", 35: "]", 49: "`" }
-var keyNames = { RETURN: "Enter", PERIOD: ".", COMMA: ",", SLASH: "/", ESCAPE: "Esc",
+var keyNames = { MINUS: "-", EQUAL: "=", BRACKETLEFT: "[", BRACKETRIGHT: "]", "~": "`",
+  "LEFT MOUSE BUTTON": "Left Click", "RIGHT MOUSE BUTTON": "Right Click", RETURN: "Enter", PERIOD: ".", COMMA: ",", SLASH: "/", ESCAPE: "Esc",
   "MOUSE:272": "Left Click", "MOUSE:273": "Right Click", MOUSE_UP: "Scroll Up", MOUSE_DOWN: "Scroll Down" }
 
 function shortcut(bind) {
@@ -59,24 +60,58 @@ function shortcut(bind) {
   return keys.join("+")
 }
 
-function bindings(binds) {
+function bindingId(submap, chord, description) {
+  return "binding:" + JSON.stringify([submap, chord, description])
+}
+
+function bindings(binds, dispatchers) {
   var seen = Object.create(null), rows = []
   binds.forEach(function(b) {
     if (!b || !b.description || /^switch:/.test(b.key)) return
     var chord = shortcut(b)
     if (!chord) return
     var submap = b.submap || ""
-    var id = "binding:" + JSON.stringify([submap, chord, b.description])
+    var id = bindingId(submap, chord, b.description)
     if (seen[id]) return
     seen[id] = true
-    rows.push({ id: id, kind: "binding", title: b.description, subtitle: submap,
+    rows.push({ id: id, kind: "binding", runnable: !!(dispatchers && dispatchers[id]), title: b.description, subtitle: submap,
       typeLabel: chord, glyph: "", fields: [b.description, chord, b.key || "", submap].map(normalize) })
   })
   return rows
 }
 
-// Lua bindings have opaque numeric arguments in hyprctl. Omarchy resolves
-// them in --records. Treat dispatcher strings as data, never execute them.
+// Hyprland exposes opaque IDs for Lua bindings. Resolve only exact matches
+// from Omarchy and keep dispatcher arguments out of searchable rows and RPC.
+function bindingRecords(text) {
+  var records = [], dispatchers = Object.create(null)
+  String(text || "").split("\n").forEach(function(line) {
+    var parts = line.split("\t")
+    var arrow = parts[0].indexOf("→")
+    if (arrow < 0 || !parts[1]) return
+    var title = parts[0].slice(arrow + 1).trim()
+    var arg = parts.slice(2).join("\t")
+    if (!title || (!arg && ["exec", "lua", "sendshortcut"].indexOf(parts[1]) >= 0)) return
+    parts[0].slice(0, arrow).trim().split(/\s+\/\s+/).forEach(function(label) {
+      var split = label.split(/\s+\+\s+/)
+      var mods = split.length === 2 ? split[0].split(/\s+/) : []
+      var mask = 0
+      for (var i = 0; i < mods.length; i++) {
+        var pair = modifiers.find(function(m) { return m[1].toUpperCase() === mods[i] })
+        if (!pair) return
+        mask |= pair[0]
+      }
+      var chord = shortcut({ key: split.pop(), modmask: mask })
+      if (!chord) return
+      var id = bindingId("", chord, title)
+      var argv = ["omarchy-menu-keybindings", "--dispatch", parts[1], arg]
+      if (!(id in dispatchers)) dispatchers[id] = argv
+      else if (JSON.stringify(dispatchers[id]) !== JSON.stringify(argv)) dispatchers[id] = null
+      records.push({ chord: chord, dispatcher: parts[1], arg: arg })
+    })
+  })
+  return { records: records, dispatchers: dispatchers }
+}
+
 function commandShortcuts(records, tree) {
   var result = Object.create(null)
   if (!records) return result
@@ -101,20 +136,11 @@ function commandShortcuts(records, tree) {
     var ids = actions[command] || []
     ids.forEach(function(id) { add(id, chord) })
   }
-  records.split("\n").forEach(function(line) {
-    var parts = line.split("\t")
-    if (parts.length !== 3) return
-    if (parts[0].indexOf("→") < 0) return
-    var label = parts[0].split("→")[0].trim()
-    var split = label.split(/\s+\+\s+/)
-    var mods = split.length === 2 ? split[0].split(/\s+/) : []
-    var mask = 0
-    modifiers.forEach(function(pair) { if (mods.indexOf(pair[1].toUpperCase()) >= 0) mask |= pair[0] })
-    var chord = shortcut({ key: split.pop(), modmask: mask })
-    if (!chord) return
-    if (parts[1] === "exec") return action(parts[2], chord)
-    if (parts[1] !== "lua") return
-    var global = /^hl\.dsp\.global\("([^"]+)"\)$/.exec(parts[2])
+  records.forEach(function(record) {
+    var chord = record.chord
+    if (record.dispatcher === "exec") return action(record.arg, chord)
+    if (record.dispatcher !== "lua") return
+    var global = /^hl\.dsp\.global\("([^"]+)"\)$/.exec(record.arg)
     if (!global) return
     var target = global[1]
     if (target === "omacast:clipboard") add("builtin:clipboard-history", chord)
@@ -223,4 +249,4 @@ function merge(sections, query, windows, bindings, shortcuts, tabs) {
   return result.concat(live)
 }
 
-if (typeof module !== "undefined") module.exports = { prefix, windows, bindings, commandShortcuts, browserTabs, browserWindow, merge }
+if (typeof module !== "undefined") module.exports = { prefix, windows, bindings, bindingRecords, commandShortcuts, browserTabs, browserWindow, merge }

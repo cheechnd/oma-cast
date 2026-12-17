@@ -389,7 +389,11 @@ function actionsFor(candidate) {
     case "omarchy-link": primary = { id: "open", title: "Open Menu", icon: "" }; break
     case "tab": primary = { id: "open", title: "Switch to Tab", icon: "" }; break
     case "window": primary = { id: "open", title: "Focus Window", icon: "" }; break
-    case "binding": primary = { id: "open", title: "Copy Shortcut", icon: "" }; break
+    case "binding": {
+      var copy = { id: "copy-shortcut", title: "Copy Shortcut", icon: "", section: "primary", shortcut: "Ctrl C" }
+      if (!candidate.runnable) return [Object.assign({}, copy, { shortcut: "↵" })]
+      return [{ id: "open", title: "Run Shortcut", icon: "", section: "primary", shortcut: "↵" }, copy]
+    }
     case "fallback": primary = { id: "open", title: candidate.title, icon: "" }; break
     case "script": primary = { id: "open", title: "Run Script", icon: "\uf120" }; break
     default: primary = { id: "open", title: "Open Command", icon: "" }
@@ -400,7 +404,7 @@ function actionsFor(candidate) {
 
   if (candidate.kind && candidate.kind.indexOf("omarchy-") === 0)
     list.push({ id: "open-in-omarchy-menu", title: "Open in Omarchy Menu", shortcut: "Ctrl ↵", section: "primary", icon: "" })
-  if (["fallback", "window", "binding", "tab"].indexOf(candidate.kind) >= 0) return list
+  if (["fallback", "window", "tab"].indexOf(candidate.kind) >= 0) return list
 
   if (candidate.kind === "app") list.push({ id: "open-new", title: "Open New Window", shortcut: "Shift ↵", section: "primary", icon: "" })
   if (candidate.kind === "app") list.push({ id: "copy-id", title: "Copy Desktop ID", shortcut: "Ctrl Shift C", section: "copy", icon: "" })

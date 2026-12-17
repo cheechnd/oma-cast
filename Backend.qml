@@ -33,6 +33,17 @@ Item {
   // to let go before focusing an app's window.
   property bool launcherHasKeyboard: false
 
+  // Give focus back before dispatching window operations or opening a panel.
+  property var pendingShortcut: null
+  onLauncherHasKeyboardChanged: {
+    if (!backend.launcherHasKeyboard && backend.pendingShortcut) backend.dispatchShortcut()
+  }
+  function dispatchShortcut() {
+    var argv = backend.pendingShortcut
+    backend.pendingShortcut = null
+    if (argv) Util.execArgv(argv)
+  }
+
   property var config: Schema.withConfigDefaults(null)
   property bool directoriesReady: false
   readonly property bool ready: directoriesReady && settingsStore.loaded && frecencyStore.loaded && calculatorStore.loaded && emojiStore.loaded
@@ -769,6 +780,10 @@ Item {
         if (data && /^(window|binding|tab):/.test(data.id)) {
           var item = desktopSource.lookup(data.id)
           if (!item) throw new Error("Result no longer available")
+          if (item.kind === "binding" && data.action === "copy-shortcut") {
+            backend.copyText(item.typeLabel)
+            return { toast: { style: "success", title: "Shortcut copied" } }
+          }
           if (data.action && data.action !== "open") throw new Error("Unsupported action")
           if (item.kind === "tab") {
             desktopSource.activate(item)
@@ -778,8 +793,11 @@ Item {
             appFocuser.focusWindow(item.address, item.minimized)
             return { close: true }
           }
-          backend.copyText(item.typeLabel)
-          return { toast: { style: "success", title: "Shortcut copied" } }
+          var argv = desktopSource.bindingIndex.dispatchers[item.id]
+          if (!argv) throw new Error("Shortcut unavailable")
+          backend.pendingShortcut = argv
+          if (!backend.launcherHasKeyboard) Qt.callLater(backend.dispatchShortcut)
+          return { close: true }
         }
         if (data && String(data.id).indexOf("theme:") === 0) {
           var theme = backend.themeEntry(data.id)

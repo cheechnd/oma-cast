@@ -108,7 +108,8 @@ web searches at the end. `Ctrl+P` filters the root to All, Applications or Comma
   With [Chrome tabs](#chrome-tabs) connected, `win ` also includes background tabs.
 - **Keybindings.** Search by description or shortcut, such as `dictation` or `Super+Period`.
   Matching commands show their shortest shortcut inline. Type `keys ` to browse all described Hyprland
-  bindings, including your custom ones. `↵` on a keybinding copies the shortcut.
+  bindings, including your custom ones. `↵` runs the selected shortcut through Omarchy.
+  `Ctrl+C` copies the keys. Bindings without a dispatcher only offer Copy Shortcut.
 - **Applications.** `↵` on an app focuses its most recently used window, switching to its workspace, raising
   it on floating workspaces and restoring it from the dock if it's minimized. It only launches the app when no
   window is open. Windows are matched by desktop id, `StartupWMClass`, or the URL Chromium and Brave web apps

@@ -85,13 +85,15 @@ Item {
   }
 
   required property var menuTree
-  readonly property var shortcuts: DesktopSearch.commandShortcuts(records.text, menuTree)
+  property var bindingIndex: DesktopSearch.bindingRecords("")
+  readonly property var shortcuts: DesktopSearch.commandShortcuts(bindingIndex.records, menuTree)
+  property var rawBinds: []
+  readonly property var bindings: DesktopSearch.bindings(rawBinds, bindingIndex.dispatchers)
   property var clients: []
   readonly property var windows: DesktopSearch.windows(clients, apps, RootSearch.windowClassKeys)
-  property var bindings: []
   property bool bindingsDirty: true
   signal refreshed()
-  onShortcutsChanged: source.refreshed()
+  onBindingsChanged: source.refreshed()
 
   function refresh() {
     if (!clientsProcess.running) clientsProcess.running = true
@@ -137,7 +139,9 @@ Item {
   Process {
     id: recordsProcess
     command: ["omarchy-menu-keybindings", "--records"]
-    stdout: StdioCollector { id: records }
+    stdout: StdioCollector {
+      onStreamFinished: source.bindingIndex = DesktopSearch.bindingRecords(text)
+    }
   }
 
   Process {
@@ -145,9 +149,8 @@ Item {
     command: ["hyprctl", "-j", "binds"]
     stdout: StdioCollector {
       onStreamFinished: {
-        source.bindings = DesktopSearch.bindings(source.parse(text))
-        if (!source.bindings.length) source.bindingsDirty = true
-        source.refreshed()
+        source.rawBinds = source.parse(text)
+        if (!source.rawBinds.length) source.bindingsDirty = true
       }
     }
   }
