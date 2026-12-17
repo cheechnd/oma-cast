@@ -1174,6 +1174,13 @@ PanelWindow {
         cacheBuffer: window.grid ? 0 : 320
         boundsBehavior: Flickable.StopAtBounds
 
+        ListWheel {
+          enabled: window.usingHyprland
+          view: list
+          rowHeight: window.px(42)
+          onScrolling: pointerGate.reset()
+        }
+
         delegate: ResultRow {
           commandShortcut: window.backend.commandShortcuts[itemId] || ""
           Component.onCompleted: selected = index === window.selectedIndex

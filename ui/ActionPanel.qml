@@ -1,4 +1,6 @@
 import QtQuick
+import Quickshell
+import qs.Ui
 import qs.Commons
 
 Rectangle {
@@ -54,6 +56,18 @@ Rectangle {
     clip: true
     model: panel.visibleActions
     boundsBehavior: Flickable.StopAtBounds
+
+    PointerMoveGate {
+      id: pointerGate
+      referenceItem: panel
+    }
+
+    ListWheel {
+      enabled: !!Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")
+      view: list
+      rowHeight: panel.px(34)
+      onScrolling: pointerGate.reset()
+    }
 
     delegate: Item {
       required property var modelData
@@ -123,7 +137,7 @@ Rectangle {
         MouseArea {
           anchors.fill: parent
           hoverEnabled: true
-          onPositionChanged: panel.selectedIndex = index
+          onPositionChanged: function(mouse) { if (pointerGate.moved(this, mouse)) panel.selectedIndex = index }
           onClicked: { panel.selectedIndex = index; panel.activateSelected() }
         }
       }
