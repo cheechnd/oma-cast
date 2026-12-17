@@ -120,6 +120,7 @@ function commandShortcuts(records, tree) {
     if (target === "omacast:clipboard") add("builtin:clipboard-history", chord)
     else if (target === "omacast:emoji") add("builtin:emoji-picker", chord)
     else if (target === "omacast:theme") add("builtin:switch-theme", chord)
+    else if (target === "omarchy:ipc.notifications.toggleDnd") action("omarchy-toggle-notification-silencing", chord)
     else if (target.startsWith("omarchy:panel.")) action("omarchy-shell shell summon " + target.slice(14), chord)
     else if (target.startsWith("omarchy:menu.")) {
       var route = target.slice(13).toLowerCase().replace(/_/g, "-")
@@ -137,8 +138,8 @@ function normalize(text) {
 }
 
 // Keep focus order among equally relevant matches, including class matches.
-function matches(items, q, limit) {
-  if (!q) return items.slice(0, limit)
+function matches(items, q) {
+  if (!q) return items
   var words = q.split(" "), exact = [], phrase = [], partial = []
   items.forEach(function(item) {
     var fields = item.fields
@@ -146,7 +147,7 @@ function matches(items, q, limit) {
     else if (fields.some(function(s) { return s.indexOf(q) >= 0 })) phrase.push(item)
     else if (words.every(function(w) { return fields.some(function(s) { return s.indexOf(w) >= 0 }) })) partial.push(item)
   })
-  return exact.concat(phrase, partial).slice(0, limit)
+  return exact.concat(phrase, partial)
 }
 
 function browserTabs(snapshot, session) {
@@ -180,7 +181,7 @@ function merge(sections, query, windows, bindings, shortcuts, tabs) {
   if (!mode && !q) return sections
   var live = []
   function add(id, title, items) {
-    var hits = matches(items, q, mode ? items.length : 4)
+    var hits = matches(items, q)
     if (hits.length) live.push({ id: id, title: title, rows: hits.map(function(c) { return { candidate: c } }) })
   }
   if (mode !== "keys" && mode !== "tab") add("windows", "Windows", windows)

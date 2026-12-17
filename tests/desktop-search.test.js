@@ -104,3 +104,36 @@ test("inline shortcuts suppress duplicate binding rows only in mixed searches", 
   assert.equal(merge("dictation"), sections)
   assert.equal(merge("keys dictation")[0].rows[0].candidate.typeLabel, "Alt+Space")
 })
+
+test("mixed search keeps every matching window, tab and binding beyond the fourth", () => {
+  const items = Array.from({ length: 7 }, (_, i) => ({
+    id: i, address: "0x" + (i + 1), title: "Report " + i, description: "Report " + i, key: "F" + (i + 1)
+  }))
+  const results = Desktop.merge([fallback], "report", Desktop.windows(items, [], Root.windowClassKeys),
+    Desktop.bindings(items), {}, Desktop.browserTabs(items, 1))
+  assert.deepEqual(results.slice(0, 3).map(s => [s.id, s.rows.length]), [
+    ["windows", 7], ["tabs", 7], ["bindings", 7]
+  ])
+  assert.equal(results.at(-1), fallback)
+})
+
+test("notification search shows all six shortcuts including the inline DND toggle", () => {
+  const Menu = require("../core/OmarchyMenu.js")
+  const action = "omarchy-toggle-notification-silencing"
+  const tree = Menu.buildTree(Menu.parse(JSON.stringify({
+    silence: { label: "Silence Notifications", action },
+    restore: { label: "Notifications On", action }
+  })).items)
+  const shortcuts = Desktop.commandShortcuts(
+    'SUPER CTRL ALT + COMMA → Toggle silencing notifications\tlua\thl.dsp.global("omarchy:ipc.notifications.toggleDnd")', tree)
+  assert.equal(shortcuts["omarchy:silence"], "Super+Ctrl+Alt+,")
+  assert.equal(shortcuts["omarchy:restore"], "Super+Ctrl+Alt+,")
+  const keys = Desktop.bindings([64, 65, 68, 72, 73, 76].map(modmask => ({
+    key: "comma", modmask, description: modmask === 73 ? "Open notification history" : "Notification action"
+  })))
+  const sections = [{ id: "results", rows: [{ candidate: { id: "omarchy:silence" } }] }, fallback]
+  const mixed = Desktop.merge(sections, "notification", [], keys, shortcuts)
+  const chords = mixed[1].rows.map(row => row.candidate.typeLabel)
+  assert.deepEqual(chords, keys.slice(0, 5).map(k => k.typeLabel))
+  assert.equal(Desktop.merge([], "keys notification", [], keys, shortcuts)[0].rows.length, 6)
+})
