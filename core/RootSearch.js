@@ -296,9 +296,29 @@ function historySections(history, query, nowMs, filter) {
 // no dropdown; this one narrows root search by type. [D]
 var FILTERS = [
   { id: "all", title: "All" },
-  { id: "applications", title: "Applications" },
-  { id: "commands", title: "Commands" }
+  { id: "applications", title: "Applications", prefix: "app", placeholder: "Search applications…" },
+  { id: "commands", title: "Commands", prefix: "cmd", placeholder: "Search commands…" },
+  { id: "windows", title: "Windows & Tabs", prefix: "win", live: true, placeholder: "Search windows and tabs…" },
+  { id: "tabs", title: "Chrome Tabs", prefix: "tab", live: true, placeholder: "Search tab titles, sites and groups…" },
+  { id: "bindings", title: "Keybindings", prefix: "keys", live: true, placeholder: "Search actions and shortcuts…" }
 ]
+
+function filters(hyprland) {
+  return hyprland ? FILTERS : FILTERS.filter(function(f) { return !f.live })
+}
+
+// Interpret a prefix only in All. Inside a category every word is literal.
+function resolveQuery(query, filter, hyprland) {
+  var text = String(query || "")
+  var token = !filter || filter === "all" ? /^\s*(\S+)\s+/.exec(text) : null
+  var options = filters(hyprland)
+  for (var i = 1; i < options.length; i++) {
+    var f = options[i]
+    if (filter === f.id || (token && token[1].toLowerCase() === f.prefix))
+      return { id: f.id, live: !!f.live, query: token ? text.slice(token[0].length) : text }
+  }
+  return { id: "all", live: false, query: text }
+}
 
 function passesFilter(candidate, filter) {
   if (!filter || filter === "all") return true
@@ -325,7 +345,7 @@ function rootSections(candidates, query, ctx, deps) {
     return sections
   }
 
-  var shown = decorated.filter(function(c) { return c.rootSearch.when !== "searching" || c.favoriteOrder !== null })
+  var shown = ctx.filter === "commands" ? decorated : decorated.filter(function(c) { return c.rootSearch.when !== "searching" || c.favoriteOrder !== null })
   var taken = {}
   var favorites = shown.filter(function(c) { return c.favoriteOrder !== null })
     .sort(function(a, b) { return a.favoriteOrder - b.favoriteOrder })
@@ -526,7 +546,8 @@ if (typeof module !== "undefined") {
     SUGGESTIONS_LIMIT: SUGGESTIONS_LIMIT,
     FALLBACKS: FALLBACKS,
     BUILTINS: BUILTINS,
-    FILTERS: FILTERS,
+    filters: filters,
+    resolveQuery: resolveQuery,
     fillArguments: fillArguments,
     missingArgument: missingArgument,
     confirmationFor: confirmationFor,

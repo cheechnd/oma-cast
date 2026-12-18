@@ -16,12 +16,12 @@ const bindings = Desktop.bindings([
   { description: "Move window", keycode: 10, modmask: 68 }
 ])
 const fallback = { id: "fallback-commands", rows: [] }
-const search = q => Desktop.merge([fallback], q, windows, bindings)
+const search = q => Desktop.merge([fallback], Root.resolveQuery(q, "all", true), windows, bindings)
 const ids = q => search(q)[0].rows.map(r => r.candidate.id)
 
 test("win requires a space and searches titles and classes in focus order", () => {
-  assert.equal(Desktop.prefix("win"), "")
-  assert.equal(Desktop.prefix("windows "), "")
+  assert.equal(Root.resolveQuery("win", "all", true).id, "all")
+  assert.equal(Root.resolveQuery("windows ", "all", true).id, "all")
   assert.deepEqual(ids("WIN "), ["window:0x22", "window:0x11", "window:0x33"])
   assert.deepEqual(ids("win code notes"), ["window:0x22", "window:0x11"])
   assert.deepEqual(ids("win foot"), ["window:0x33"])
@@ -60,7 +60,7 @@ test("deduplicate shortcuts, skip hardware switches and avoid duplicate modifier
 test("live matches preserve ranked order, calculator and fallbacks without mutating the index", () => {
   const rows = Array.from({ length: 10 }, (_, i) => ({ candidate: { id: i } }))
   const sections = [{ id: "calculator", rows: [] }, { id: "results", rows }, fallback]
-  const mix = q => Desktop.merge(sections, q, windows, bindings)
+  const mix = q => Desktop.merge(sections, Root.resolveQuery(q, "all", true), windows, bindings)
   assert.equal(mix(""), sections)
   assert.equal(mix("unrelated"), sections)
   const out = mix("editor")
@@ -100,7 +100,7 @@ test("command hints resolve exact actions, menu aliases and panels, never duplic
 
 test("inline shortcuts suppress duplicate binding rows only in mixed searches", () => {
   const sections = [{ id: "results", rows: [{ candidate: { id: "dictate" } }] }, fallback]
-  const merge = query => Desktop.merge(sections, query, [], bindings, { dictate: "Alt+Space" })
+  const merge = query => Desktop.merge(sections, Root.resolveQuery(query, "all", true), [], bindings, { dictate: "Alt+Space" })
   assert.equal(merge("dictation"), sections)
   assert.equal(merge("keys dictation")[0].rows[0].candidate.typeLabel, "Alt+Space")
 })
@@ -109,7 +109,7 @@ test("mixed search keeps every matching window, tab and binding beyond the fourt
   const items = Array.from({ length: 7 }, (_, i) => ({
     id: i, address: "0x" + (i + 1), title: "Report " + i, description: "Report " + i, key: "F" + (i + 1)
   }))
-  const results = Desktop.merge([fallback], "report", Desktop.windows(items, [], Root.windowClassKeys),
+  const results = Desktop.merge([fallback], Root.resolveQuery("report", "all", true), Desktop.windows(items, [], Root.windowClassKeys),
     Desktop.bindings(items), {}, Desktop.browserTabs(items, 1))
   assert.deepEqual(results.slice(0, 3).map(s => [s.id, s.rows.length]), [
     ["windows", 7], ["tabs", 7], ["bindings", 7]
@@ -132,10 +132,10 @@ test("notification search shows all six shortcuts including the inline DND toggl
     key: "comma", modmask, description: modmask === 73 ? "Open notification history" : "Notification action"
   })))
   const sections = [{ id: "results", rows: [{ candidate: { id: "omarchy:silence" } }] }, fallback]
-  const mixed = Desktop.merge(sections, "notification", [], keys, shortcuts)
+  const mixed = Desktop.merge(sections, Root.resolveQuery("notification", "all", true), [], keys, shortcuts)
   const chords = mixed[1].rows.map(row => row.candidate.typeLabel)
   assert.deepEqual(chords, keys.slice(0, 5).map(k => k.typeLabel))
-  assert.equal(Desktop.merge([], "keys notification", [], keys, shortcuts)[0].rows.length, 6)
+  assert.equal(Desktop.merge([], Root.resolveQuery("keys notification", "all", true), [], keys, shortcuts)[0].rows.length, 6)
 })
 
 test("Enter runs the resolved shortcut and Ctrl+C copies it without exposing dispatcher arguments", () => {
@@ -171,4 +171,20 @@ test("ambiguous, missing and mismatched dispatch records only offer copying", ()
     key, modmask: 64, description: "App", submap: key === "D" ? "other" : ""
   })), index.dispatchers)
   for (const row of rows) assert.deepEqual(Root.actionsFor(row).map(a => a.id), ["copy-shortcut"])
+})
+
+test("desktop filters browse and search the same results as their prefixes", () => {
+  const tabs = Desktop.browserTabs([{ id: 8, title: "Notes", domain: "example.org" }], 1)
+  const run = (query, filter) => Desktop.merge([], Root.resolveQuery(query, filter, true), windows, bindings, {}, tabs)
+  assert.deepEqual(Root.filters(true).filter(f => f.live).map(f => f.id), ["windows", "tabs", "bindings"])
+  for (const f of Root.filters(true).filter(f => f.live)) {
+    for (const query of ["", "notes", "dictation", "unmatched"]) {
+      const typed = f.prefix.toUpperCase() + " " + query
+      assert.deepEqual(Root.resolveQuery(typed, "all", true), { id: f.id, live: true, query })
+      assert.deepEqual(run(query, f.id), run(typed, "all"))
+    }
+  }
+  assert.deepEqual(run("", "windows").map(s => s.id), ["windows", "tabs"])
+  assert.deepEqual(run("", "tabs").map(s => s.id), ["tabs"])
+  assert.deepEqual(run("", "bindings").map(s => s.id), ["bindings"])
 })

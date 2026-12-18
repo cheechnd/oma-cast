@@ -67,9 +67,8 @@ Item {
   function callSync(method, data) { return Rpc.callSync(backend.registry, method, data) }
   function cancelSearch() { nativeSearch.cancel(); emojiSearch.cancel() }
 
-  function desktopQuery(data) {
-    return backend.desktop === "hyprland" && data && (!data.view || data.view.kind === "root")
-      && (!data.filter || data.filter === "all") && !!data.query
+  function rootQuery(data) {
+    return RootSearch.resolveQuery(data && data.query, data && data.filter, backend.desktop === "hyprland")
   }
 
   readonly property bool chromeConnected: desktopSource.connected
@@ -96,7 +95,9 @@ Item {
       })
       return
     }
-    if (!query || (view && view.kind !== "root") || (desktopQuery(data) && DesktopSearch.prefix(data.query))) {
+    var scoped = !view || view.kind === "root" ? backend.rootQuery(data) : null
+    if (scoped) query = scoped.query.trim()
+    if (!scoped || scoped.live || !query) {
       callback(backend.callSync("rootSearch.search", data))
       return
     }
@@ -703,14 +704,16 @@ Item {
         else if (view && view.kind === "emoji") sections = Emoji.sections(backend.emoji.list, query, Object.assign(backend.emojiState(), { fleaHits: data.fleaHits || null }))
         else if (view && view.kind === "calculator-history") sections = RootSearch.historySections(calculatorStore.doc.history, query, ctx.nowMs, Calculator.filterHistory)
         else {
-          ctx.filter = String(data && data.filter || "all")
-          var live = backend.desktopQuery(data)
-          if (live && DesktopSearch.prefix(query)) sections = []
+          var scoped = backend.rootQuery(data)
+          ctx.filter = scoped.id
+          query = scoped.query
+          if (scoped.live) sections = []
           else {
             if (query.trim() && ctx.filter === "all") ctx.calculation = backend.calculate(query)
             sections = RootSearch.rootSections(backend.candidates, query, ctx, backend.deps)
           }
-          if (live) sections = DesktopSearch.merge(sections, query, desktopSource.windows, desktopSource.bindings, backend.commandShortcuts, desktopSource.tabs)
+          if (scoped.live || (backend.desktop === "hyprland" && ctx.filter === "all" && query.trim()))
+            sections = DesktopSearch.merge(sections, scoped, desktopSource.windows, desktopSource.bindings, backend.commandShortcuts, desktopSource.tabs)
         }
         if (view && view.kind === "emoji") return sections
         return sections.map(function(s) {

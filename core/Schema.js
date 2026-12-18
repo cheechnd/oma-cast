@@ -103,8 +103,7 @@ var configDefaults = {
   workHoursPerDay: 8,
   // "auto" follows the Qt locale; "12h" or "24h" forces a clock. [D]
   clockFormat: "auto",
-  // The All / Applications / Commands filter button (Ctrl+P) beside the root
-  // search; false hides it and leaves every result in one list. [D]
+  // Show the root search filter button and enable Ctrl+P. Prefixes work either way. [D]
   rootFilter: true,
   // Clipboard History preferences named after Raycast's (ref 04 App. B) [O].
   // clipboardHistory false stops recording; the history stays. [D]

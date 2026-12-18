@@ -150,7 +150,7 @@ test("the root filter narrows by type and drops calculator and fallbacks", () =>
   const commands = results("lock", ctx({ filter: "commands", calculation: { result: "1" } }))
   assert.ok(commands.every((s) => s.id === "results"))
   assert.ok(commands[0].rows.every((r) => r.candidate.type === "command"))
-  assert.deepEqual(RS.FILTERS.map((f) => f.id), ["all", "applications", "commands"])
+  assert.deepEqual(RS.filters(false).map((f) => f.id), ["all", "applications", "commands"])
 })
 
 test("power commands and delete-all ask for confirmation", () => {
@@ -197,4 +197,33 @@ test("actions: apps offer Open New Window on Shift+Enter", () => {
   const app = RS.decorate(RS.appCandidate(apps[0]), ctx(), deps)
   const openNew = RS.actionsFor(app).find((a) => a.id === "open-new")
   assert.equal(openNew.shortcut, "Shift ↵")
+})
+
+test("All recognizes each available prefix once, only after whitespace", () => {
+  const options = RS.filters(true).slice(1)
+  assert.deepEqual(options.map(f => f.prefix), ["app", "cmd", "win", "tab", "keys"])
+  for (const f of options) {
+    assert.equal(RS.resolveQuery(f.prefix, "all", true).id, "all")
+    const input = "  " + f.prefix.toUpperCase() + "  win report"
+    const selected = RS.resolveQuery("win report", f.id, true)
+    assert.equal(selected.query, "win report")
+    assert.equal(selected.id, f.id)
+    assert.deepEqual(RS.resolveQuery(input, "all", true), selected)
+    assert.equal(RS.resolveQuery(input, "all", false).id, f.live ? "all" : f.id)
+  }
+})
+
+test("app and cmd match the dropdown for browsing and ranked searches", () => {
+  for (const [prefix, id, query, title] of [
+    ["app", "applications", "fir", "Firefox"], ["cmd", "commands", "night", "Nightlight"]
+  ]) {
+    for (const text of ["", query]) {
+      const scope = RS.resolveQuery(prefix + " " + text, "all", true)
+      assert.equal(scope.live, false)
+      const sections = results(scope.query, ctx({ filter: scope.id }))
+      assert.deepEqual(sections, results(text, ctx({ filter: id })))
+      assert.ok(sections.flatMap(titles).includes(title))
+    }
+  }
+  assert.ok(!results("").flatMap(titles).includes("Nightlight"))
 })

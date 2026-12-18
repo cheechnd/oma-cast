@@ -631,7 +631,7 @@
   Object.defineProperty(Launcher.prototype, "clipboardView", { get: function () { return this.view.kind === "clipboard" } })
   Object.defineProperty(Launcher.prototype, "splitView", { get: function () { return this.clipboardView || this.view.kind === "theme" } })
   Object.defineProperty(Launcher.prototype, "hasFilter", { get: function () { return this.clipboardView || this.atRoot } })
-  Object.defineProperty(Launcher.prototype, "filterOptions", { get: function () { return this.clipboardView ? ClipboardHistory.FILTERS : RootSearch.FILTERS } })
+  Object.defineProperty(Launcher.prototype, "filterOptions", { get: function () { return this.clipboardView ? ClipboardHistory.FILTERS : RootSearch.filters(false) } })
   Object.defineProperty(Launcher.prototype, "activeFilter", { get: function () { return this.clipboardView ? this.clipboardFilter : this.atRoot ? this.rootFilter : "all" } })
 
   Launcher.prototype.placeholder = function () {
@@ -642,7 +642,7 @@
       : this.clipboardView ? "Type to filter entries…"
       : v.kind === "theme" ? "Search themes…"
       : this.grid ? "Search Emoji & Symbols…"
-      : "Search for apps and commands…"
+      : this.filterOptions.find(function (f) { return f.id === this.rootFilter }, this).placeholder || "Search apps and commands…"
   }
 
   // ---- stack
@@ -921,7 +921,7 @@
     var html = "", p = this.popup
     if (p) {
       var needle = p.filter.trim().toLowerCase()
-      p.visible = p.items.filter(function (a) { return !needle || a.title.toLowerCase().indexOf(needle) >= 0 })
+      p.visible = p.items.filter(function (a) { return !needle || a.title.toLowerCase().indexOf(needle) >= 0 || (a.prefix && a.prefix.startsWith(needle)) })
       p.selected = Math.max(0, Math.min(p.visible.length - 1, p.selected))
       html += '<div class="oc-panel oc-panel-' + p.kind + '"><div class="oc-panel-list">' + (p.visible.length ? p.visible.map(function (a, i) {
         var sep = i > 0 && p.visible[i - 1].section !== a.section ? " oc-sep" : ""
@@ -978,11 +978,12 @@
     if (!this.hasFilter) return
     var self = this, active = this.activeFilter
     var at = this.filterOptions.map(function (f) { return f.id }).indexOf(active)
-    this.openPopup("dropdown", this.filterOptions.map(function (f) { return { id: f.id, title: f.title, section: "", mark: f.id === active ? "✓" : "" } }),
+    this.openPopup("dropdown", this.filterOptions.map(function (f) { return { id: f.id, title: f.title, prefix: f.prefix, shortcut: f.prefix ? f.prefix + " Space" : "", section: "", mark: f.id === active ? "✓" : "" } }),
       "Filter…", Math.max(0, at), function (id) {
         if (self.activeFilter === id) return
         if (self.clipboardView) self.clipboardFilter = id
         else self.rootFilter = id
+        self.historyIndex = -1
         self.rebuild(true)
       })
   }
@@ -1088,8 +1089,11 @@
 
   Launcher.prototype.setQuery = function (next) {
     if (this.view.kind === "alias") next = next.replace(/\s/g, "")
+    var scope = this.atRoot ? RootSearch.resolveQuery(next, this.rootFilter, false) : null
+    if (scope) next = scope.query
     this.setInput(next)
-    if (this.query === next) return
+    if (this.query === next && (!scope || scope.id === this.rootFilter)) return
+    if (scope) this.rootFilter = scope.id
     this.query = next
     this.historyIndex = -1
     this.rebuild(true)
@@ -1115,6 +1119,7 @@
     if (shift) { this.popToRoot(); return }
     if (this.query && this.view.kind !== "alias") this.setQuery("")
     else if (!this.atRoot) this.pop()
+    else if (this.rootFilter !== "all") this.popToRoot()
     else this.onDismiss()
   }
 
@@ -1172,7 +1177,7 @@
       if (ctrl && key === "ArrowUp") { this.jumpSection(-1); return true }
       if (ctrl && key === "ArrowDown") { this.jumpSection(1); return true }
       if (up) {
-        if (this.atRoot && (this.query === "" || this.historyIndex >= 0) && this.selectedIndex === this.nextSelectable(-1, 1) && this.recallHistory(1)) return true
+        if (this.atRoot && this.rootFilter === "all" && (this.query === "" || this.historyIndex >= 0) && this.selectedIndex === this.nextSelectable(-1, 1) && this.recallHistory(1)) return true
         this.move(-1); return true
       }
       if (down) {
@@ -1196,6 +1201,7 @@
       }
     }
     if (ctrl && !shift && !alt && k === "u") { this.setQuery(""); return true }
+    if (key === "Backspace" && !this.query && this.atRoot && this.rootFilter !== "all") { this.popToRoot(); return true }
     if (key === "Backspace" && !this.query && !this.atRoot) { this.pop(); return true }
     return false
   }

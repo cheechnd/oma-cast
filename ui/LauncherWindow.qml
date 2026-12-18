@@ -142,8 +142,10 @@ PanelWindow {
   readonly property bool splitView: window.clipboardView || window.view.kind === "theme"
   // The dropdown: Clipboard History's types, or the root's (config rootFilter).
   readonly property bool hasFilter: window.clipboardView || (window.atRoot && window.backend.config.rootFilter)
-  readonly property var filterOptions: window.clipboardView ? ClipboardHistory.FILTERS : RootSearch.FILTERS
+  readonly property var filterOptions: window.clipboardView ? ClipboardHistory.FILTERS
+    : RootSearch.filters(window.usingHyprland)
   readonly property string activeFilter: window.clipboardView ? window.clipboardFilter : window.atRoot ? window.rootFilter : "all"
+  readonly property var selectedFilter: window.filterOptions.find(function(f) { return f.id === window.activeFilter }) || window.filterOptions[0]
   property bool dropdownOpen: false
   property bool toastPanelOpen: false
   property bool aboutOpen: false
@@ -165,14 +167,17 @@ PanelWindow {
   readonly property string actionPanelKeys: window.vim ? "Alt K" : "Ctrl K"
 
   readonly property bool atRoot: window.stack.length === 1
-  readonly property bool compact: window.general.windowMode === "compact" && window.atRoot && !window.query
+  readonly property bool compact: window.general.windowMode === "compact" && window.atRoot && !window.query && window.rootFilter === "all" && !window.dropdownOpen
   readonly property string placeholder: window.view.kind === "alias" ? "Type an alias, then press ↵"
     : window.view.kind === "menu" ? "Search " + window.view.title + "…"
     : window.view.kind === "calculator-history" ? "Search calculations…"
     : window.clipboardView ? "Type to filter entries…"
     : window.view.kind === "theme" ? "Search themes…"
     : window.grid ? "Search Emoji & Symbols…"
-    : "Search for apps and commands…"
+    : window.selectedFilter.placeholder ? window.selectedFilter.placeholder
+    : window.narrow ? "Search everything…"
+    : window.usingHyprland ? "Search apps, commands, windows, tabs and keybindings…"
+    : "Search apps and commands…"
 
   readonly property int cardWidth: Math.min(px(750), width - Style.gapsOut * 2)
   // On a narrow screen (a phone or a small portrait display) the card sits at
@@ -212,7 +217,7 @@ PanelWindow {
 
   function prepare(payload) {
     popTimer.stop()
-    if (typeof payload.query === "string") window.query = payload.query
+    if (typeof payload.query === "string") window.assignQuery(payload.query)
     window.closePopups()
     window.historyIndex = -1
     // Hiding pops to root and rebuilds, so an unchanged root list is reused
@@ -376,7 +381,9 @@ PanelWindow {
     }
     for (var s = 0; s < (window.grid ? 0 : result.data.length); s++) {
       var section = result.data[s]
-      if (section.title || s > 0) next.push(window.rowData({ id: "section:" + section.id, title: section.title }, "section"))
+      var labeledByFilter = window.atRoot && window.hasFilter && result.data.length === 1 && window.activeFilter !== "all"
+        && (section.id === window.activeFilter || section.id === "results" || section.title === window.selectedFilter.title)
+      if (!labeledByFilter && (section.title || s > 0)) next.push(window.rowData({ id: "section:" + section.id, title: section.title }, "section"))
       for (var r = 0; r < section.rows.length; r++) {
         var c = section.rows[r]
         if (c.id === keepId) keepIndex = next.length
@@ -587,6 +594,7 @@ PanelWindow {
     if (window.activeFilter === id) return
     if (window.clipboardView) window.clipboardFilter = id
     else window.rootFilter = id
+    window.historyIndex = -1
     window.rebuild(true)
   }
 
@@ -685,9 +693,18 @@ PanelWindow {
   }
 
 
+  function assignQuery(next) {
+    if (window.atRoot && window.hasFilter && window.rootFilter === "all") {
+      var scope = RootSearch.resolveQuery(next, "all", window.usingHyprland)
+      window.rootFilter = scope.id
+      next = scope.query
+    }
+    window.query = next
+  }
+
   function setQuery(next) {
     if (window.query === next) return
-    window.query = next
+    window.assignQuery(next)
     window.historyIndex = -1
     window.rebuild(true)
   }
@@ -705,7 +722,8 @@ PanelWindow {
   function insertText(text) {
     text = String(text).replace(/[\r\n\u2028\u2029]+/g, " ")
     if (!text) return
-    if (window.actionPanelOpen) actionPanel.item.filter += text
+    if (window.dropdownOpen) dropdown.item.filter += text
+    else if (window.actionPanelOpen) actionPanel.item.filter += text
     else if (window.argFocus >= 0) {
       if (window.argDefs[window.argFocus].type === "dropdown") return
       var name = window.argDefs[window.argFocus].name
@@ -756,6 +774,7 @@ PanelWindow {
     }
     if (window.query && window.view.kind !== "alias") window.setQuery("")
     else if (!window.atRoot) window.pop()
+    else if (window.rootFilter !== "all") window.setRootFilter("all")
     else window.dismissRequested()
   }
 
@@ -854,7 +873,7 @@ PanelWindow {
       if (ctrl && key === Qt.Key_Down) { window.jumpSection(1); return true }
       var dir = window.direction(event, ctrl, alt, false)
       if (dir < 0) {
-        if (window.atRoot && (window.query === "" || window.historyIndex >= 0) && window.selectedIndex === window.nextSelectable(-1, 1) && window.recallHistory(1)) return true
+        if (window.atRoot && window.rootFilter === "all" && (window.query === "" || window.historyIndex >= 0) && window.selectedIndex === window.nextSelectable(-1, 1) && window.recallHistory(1)) return true
         window.move(-1); return true
       }
       if (dir > 0) {
@@ -882,6 +901,7 @@ PanelWindow {
     if (Util.editsFilter(event, window.query)) { window.setQuery(Util.editedFilter(event, window.query)); return true }
     // Super+Backspace (Omarchy's delete to line start) arrives raw under the submap: clear the query.
     if (key === Qt.Key_Backspace && window.superOnly(event)) { window.setQuery(""); return true }
+    if (key === Qt.Key_Backspace && !window.query && window.atRoot && window.rootFilter !== "all") { window.setRootFilter("all"); return true }
     if (key === Qt.Key_Backspace && !window.query && !window.atRoot) { window.pop(); return true }
     if (window.isTyping(event)) { window.setQuery(window.query + event.text); return true }
     return false
@@ -895,7 +915,8 @@ PanelWindow {
   Connections {
     target: window.backend
     function onDesktopRefreshed() {
-      if (window.shown && window.atRoot && window.query && window.rootFilter === "all" && !window.actionPanelOpen && !window.alert)
+      if (window.shown && window.atRoot && !window.actionPanelOpen && !window.alert
+          && (window.selectedFilter.live || (window.query && window.rootFilter === "all")))
         window.rebuild(false)
     }
     function onCandidatesRevisionChanged() { if (window.shown && !window.actionPanelOpen && !window.alert) window.rebuild(false) }
@@ -1002,7 +1023,7 @@ PanelWindow {
         opacity: window.query ? 1 : 0.45
         font.family: window.look.fontFamily
         font.pixelSize: Math.round(Style.font.heading * 1.15 * window.zoom)
-        elide: Text.ElideLeft
+        elide: window.query ? Text.ElideLeft : Text.ElideRight
       }
 
       Rectangle {
@@ -1095,12 +1116,12 @@ PanelWindow {
 
       Rectangle {
         id: filterButton
-        visible: window.hasFilter && !window.compact
+        visible: window.hasFilter
         anchors.right: parent.right
         anchors.rightMargin: window.px(16)
         anchors.verticalCenter: parent.verticalCenter
-        height: window.px(28)
-        width: filterRow.implicitWidth + window.px(20)
+        height: window.px(32)
+        width: filterRow.implicitWidth + window.px(24)
         radius: Style.cornerRadius
         color: Util.alpha(window.look.foreground, window.dropdownOpen ? 0.12 : 0.06)
         border.width: 1
@@ -1114,7 +1135,7 @@ PanelWindow {
           Text {
             anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
-            text: (window.filterOptions.filter(function(f) { return f.id === window.activeFilter })[0] || window.filterOptions[0]).title
+            text: window.selectedFilter.title
             color: window.look.foreground
             opacity: window.activeFilter === "all" ? 0.7 : 1
             font.family: window.look.fontFamily
@@ -1234,7 +1255,7 @@ PanelWindow {
           text: window.view.kind === "alias" ? window.view.title
             : window.view.kind === "calculator-history" && !window.query ? "No Calculations Yet"
             : window.clipboardView && !window.query && window.clipboardFilter === "all" ? "No Clipboard Entries"
-            : window.atRoot && window.rootFilter === "all" && /^\s*tab\s/i.test(window.query) && !window.backend.chromeConnected
+            : window.atRoot && (window.rootFilter === "tabs" || (window.rootFilter === "all" && /^\s*tab\s/i.test(window.query))) && !window.backend.chromeConnected
               ? "Chrome extension disconnected"
             : (window.backend.ready ? "No results" : "Loading…")
           color: window.look.foreground
@@ -1402,7 +1423,7 @@ PanelWindow {
       id: dropdown
       active: window.dropdownOpen
       z: 10
-      width: window.px(240)
+      width: Math.min(window.px(290), card.width - window.px(24))
       anchors.right: parent.right
       anchors.rightMargin: card.borderRight + window.px(10)
       anchors.top: header.bottom
@@ -1410,7 +1431,9 @@ PanelWindow {
       sourceComponent: ActionPanel {
         placeholder: "Filter…"
         actions: window.filterOptions.map(function(f) {
-          return { id: f.id, title: f.title, shortcut: "", section: "filter", icon: f.id === window.activeFilter ? "✓" : " " }
+          return { id: f.id, title: f.title, prefix: f.prefix || "",
+            shortcut: f.prefix ? f.prefix + " Space" : "", section: "filter",
+            icon: f.id === window.activeFilter ? "✓" : " " }
         })
         look: window.look
         zoom: window.zoom

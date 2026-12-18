@@ -1,9 +1,4 @@
 // Live results never enter the app index, learned terms or search history.
-function prefix(query) {
-  var match = /^\s*(win|keys|tab)\s+/i.exec(query)
-  return match ? match[1].toLowerCase() : ""
-}
-
 function windows(clients, apps, classKeys) {
   var byClass = Object.create(null)
   apps.forEach(function(app) {
@@ -201,23 +196,23 @@ function browserWindow(windows, title) {
   return found.length === 1 ? found[0] : null
 }
 
-function merge(sections, query, windows, bindings, shortcuts, tabs) {
-  var mode = prefix(query)
-  var q = normalize(mode ? query.replace(/^\s*\w+\s+/, "") : query)
+function merge(sections, selected, windows, bindings, shortcuts, tabs) {
+  var mode = selected.live ? selected.id : ""
+  var q = normalize(selected.query)
   if (!mode && !q) return sections
   var live = []
   function add(id, title, items) {
     var hits = matches(items, q)
     if (hits.length) live.push({ id: id, title: title, rows: hits.map(function(c) { return { candidate: c } }) })
   }
-  if (mode !== "keys" && mode !== "tab") add("windows", "Windows", windows)
-  if (tabs && tabs.length && mode !== "keys") {
+  if (mode !== "bindings" && mode !== "tabs") add("windows", "Windows", windows)
+  if (tabs && tabs.length && mode !== "bindings") {
     var visible = live.length ? live[0].rows.map(function(r) { return r.candidate }) : []
-    add("tabs", "Tabs", mode === "tab" ? tabs : tabs.filter(function(t) {
+    add("tabs", "Tabs", mode === "tabs" ? tabs : tabs.filter(function(t) {
       return !t.active || !browserWindow(visible, t.title)
     }))
   }
-  if (mode === "keys") add("bindings", "Keybindings", bindings)
+  if (mode === "bindings") add("bindings", "Keybindings", bindings)
   else if (!mode && q.length >= 2) {
     // A chord already visible on its command needs no second row.
     var shown = Object.create(null)
@@ -249,4 +244,4 @@ function merge(sections, query, windows, bindings, shortcuts, tabs) {
   return result.concat(live)
 }
 
-if (typeof module !== "undefined") module.exports = { prefix, windows, bindings, bindingRecords, commandShortcuts, browserTabs, browserWindow, merge }
+if (typeof module !== "undefined") module.exports = { windows, bindings, bindingRecords, commandShortcuts, browserTabs, browserWindow, merge }

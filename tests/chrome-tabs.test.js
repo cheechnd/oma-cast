@@ -27,7 +27,7 @@ test("Chrome excludes incognito and passes only display metadata and switching I
 
 test("search tabs by title, group and domain, including win and mixed results", () => {
   const windows = Desktop.windows([{ title: "Inbox - Google Chrome", class: "google-chrome", address: "0x1" }], [], Root.windowClassKeys)
-  const search = q => Desktop.merge([{ id: "fallback-commands", rows: [] }], q, windows, [], {}, tabs)
+  const search = q => Desktop.merge([{ id: "fallback-commands", rows: [] }], Root.resolveQuery(q, "all", true), windows, [], {}, tabs)
   const titles = q => search(q).flatMap(s => s.rows.map(r => r.candidate.title))
   assert.deepEqual(titles("tab "), ["Inbox", "Quarterly report"])
   assert.deepEqual(titles("tab example.org"), ["Inbox", "Quarterly report"])

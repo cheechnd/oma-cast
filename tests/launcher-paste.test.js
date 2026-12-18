@@ -27,7 +27,11 @@ function harness(text) {
   }
   const actionPanel = { item: { filter: "" } }
   const clipboardInput = { text: "", clear() { this.text = "" }, paste() { this.text = text } }
-  const context = vm.createContext({ Qt, window, actionPanel, clipboardInput, Util: { editsFilter: () => false } })
+  const context = vm.createContext({ Qt, window, actionPanel, clipboardInput, RootSearch: require("../core/RootSearch.js"), Util: { editsFilter: () => false } })
+  window.assignQuery = next => {
+    context.next = next
+    vm.runInContext(body("function assignQuery(next)"), context)
+  }
   window.setQuery = next => {
     context.next = next
     vm.runInContext(body("function setQuery(next)"), context)
@@ -124,4 +128,16 @@ test("input-method text (fcitx5, dictation) inserts like a paste, without the cl
   assert.deepEqual(h.changes, [true])
   h.window.insertText("")
   assert.deepEqual(h.changes, [true])
+})
+
+test("pasting a prefix selects the category once and preserves the rest as text", () => {
+  const h = harness("cmd app settings")
+  Object.assign(h.window, { atRoot: true, hasFilter: true, rootFilter: "all", query: "" })
+  h.window.pasteClipboard()
+  assert.equal(h.window.rootFilter, "commands")
+  assert.equal(h.window.query, "app settings")
+  h.window.insertText(" menu")
+  assert.equal(h.window.rootFilter, "commands")
+  assert.equal(h.window.query, "app settings menu")
+  assert.deepEqual(h.changes, [true, true])
 })

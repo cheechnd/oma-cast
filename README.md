@@ -101,7 +101,10 @@ and `~/.local/state/omacast`.
 
 An empty search shows **Favorites**, **Suggestions** (what you use most), **Commands** and **Applications**.
 Type, and you get ranked **Results**, a **Calculator** answer when the query is math, and `Use "<query>" with…`
-web searches at the end. `Ctrl+P` filters the root to All, Applications or Commands.
+web searches at the end. Choose **All** or press `Ctrl+P` to filter by Applications, Commands, Windows & Tabs,
+Chrome Tabs or Keybindings. In All, type `app `, `cmd `, `win `, `tab ` or `keys ` to select the corresponding filter.
+Use `cmd ` with no search text to browse commands from every menu level.
+With an empty query, Backspace returns to All.
 
 - **Windows.** Search by title or app class. Type `win ` (with a space) to browse open windows,
   most recently focused first. `↵` switches to the selected window across workspaces and monitors.
@@ -250,7 +253,7 @@ monitor-input-cycle "$1" && echo "Switching display"
 | `PageUp` / `PageDown` | Move eight results at a time |
 | `Ctrl+↑` / `Ctrl+↓` | Jump between sections |
 | `↑` on an empty search | Search history |
-| `Ctrl+P` | Filter dropdown (All / Applications / Commands; types in Clipboard History) |
+| `Ctrl+P` | Filter by search category or clipboard entry type |
 | `Tab` / `Shift+Tab` | Into and out of an argument pill |
 | `Ctrl+Shift+F` | Add to or remove from favorites (`Ctrl+Alt+↑↓` to reorder) |
 | `Ctrl+Shift+C` | Copy (the command, desktop id, answer or name) |
@@ -279,7 +282,7 @@ as soon as you save; an unreadable file falls back to the defaults and logs a wa
 | `remToPxRate` | `16` | Pixels per rem |
 | `workHoursPerDay` | `8` | Hours in a work day |
 | `clockFormat` | `"auto"` | `"auto"`, `"12h"` or `"24h"` |
-| `rootFilter` | `true` | `false` hides the All / Applications / Commands dropdown and its shortcut |
+| `rootFilter` | `true` | `false` hides the search filter dropdown and its shortcut |
 | `keepVisibleOnFocusLoss` | `false` | `true` keeps the launcher open when you click outside it |
 | `clipboardHistory` | `true` | `false` stops recording (the history stays) |
 | `clipboardHistoryDuration` | `"P1W"` | How long unpinned entries are kept |

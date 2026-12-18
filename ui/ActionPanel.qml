@@ -19,7 +19,10 @@ Rectangle {
 
   readonly property var visibleActions: {
     var f = panel.filter.trim().toLowerCase()
-    return panel.actions.filter(function(a) { return !f || a.title.toLowerCase().indexOf(f) >= 0 })
+    if (!f) return panel.actions
+    var exact = panel.actions.find(function(a) { return a.prefix === f })
+    if (exact) return [exact]
+    return panel.actions.filter(function(a) { return a.title.toLowerCase().indexOf(f) >= 0 || (a.prefix && a.prefix.startsWith(f)) })
   }
 
   function move(delta) {
