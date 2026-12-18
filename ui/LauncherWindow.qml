@@ -277,6 +277,7 @@ PanelWindow {
       glassToggle.reload()
       return
     }
+    listWheel.stop()
     window.searchSerial++
     window.backend.cancelSearch()
     window.searchPending = false
