@@ -136,7 +136,30 @@ Item {
     onPressed: root.run("builtin:emoji-picker")
   }
 
+  // Large search replies can exceed Quickshell's socket buffer. Keep a
+  // short-lived snapshot so the CLI can finish reading the same ranked list.
+  property var searchReplies: new Map()
+  Timer {
+    id: expireReply
+    interval: 5000
+    onTriggered: root.searchReplies.clear()
+  }
+
+  function searchPart(token) {
+    var reply = root.searchReplies.get(token)
+    if (!reply) return "expired"
+    var end = 16000
+    // Never split a surrogate pair between UTF-8 transmissions.
+    if (/[\uD800-\uDBFF]/.test(reply.charAt(end - 1))) end--
+    root.searchReplies.delete(token)
+    if (reply.length <= end) return "end:" + reply
+    root.searchReplies.set(token, reply.slice(end))
+    expireReply.restart()
+    return "more:" + token + ":" + reply.slice(0, end)
+  }
+
   IpcHandler {
+    id: ipcHandler
     target: "omacast"
 
     function toggle(): string {
@@ -174,6 +197,19 @@ Item {
         }
       }
       return JSON.stringify(backend.callSync(method, data))
+    }
+
+    function search(dataJson: string): string {
+      var reply = ipcHandler.call("rootSearch.search", dataJson)
+      if (reply.length <= 16000) return reply
+      var token = Qt.md5(reply + Math.random())
+      if (root.searchReplies.size >= 4) root.searchReplies.delete(root.searchReplies.keys().next().value)
+      root.searchReplies.set(token, reply)
+      return root.searchPart(token)
+    }
+
+    function continueSearch(token: string): string {
+      return root.searchPart(token)
     }
   }
 }

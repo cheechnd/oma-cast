@@ -58,6 +58,21 @@ die() { echo "omacast: $*" >&2; exit 1; }
 
 ipc() { omarchy-shell "$IPC_TARGET" "$@"; }
 
+# Assemble a large search snapshot before writing any JSON to stdout.
+call_backend() {
+  local reply token result=""
+  if [[ $1 != rootSearch.search ]]; then ipc call "$1" "$2"; return; fi
+  reply=$(ipc search "$2") || return 1
+  while [[ $reply == more:* ]]; do
+    reply=${reply#more:}
+    token=${reply%%:*}
+    result+=${reply#*:}
+    reply=$(ipc continueSearch "$token") || return 1
+    [[ $reply == more:* || $reply == end:* ]] || die "Search reply expired. Retry the search."
+  done
+  printf '%s\n' "$result${reply#end:}"
+}
+
 need_shell() {
   command -v omarchy-shell >/dev/null || die "omarchy-shell not found; omacast runs inside the Omarchy shell"
 }
@@ -362,7 +377,7 @@ cmd_doctor() {
 case "${1:-}" in
   toggle|show|hide) need_shell; ipc "$1" >/dev/null ;;
   run) need_shell; [[ -n ${2:-} ]] || die "usage: omacast run <commandId>"; ipc run "$2" ;;
-  call) need_shell; [[ -n ${2:-} ]] || die "usage: omacast call <method> [json]"; ipc call "$2" "${3:-}" ;;
+  call) need_shell; [[ -n ${2:-} ]] || die "usage: omacast call <method> [json]"; call_backend "$2" "${3:-}" ;;
   ping) need_shell; ipc ping ;;
   build-search) move_legacy_dirs; "$repo/bin/build-search" ;;
   install) cmd_install ;;
