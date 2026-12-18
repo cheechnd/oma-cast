@@ -23,6 +23,7 @@ Rectangle {
   }
 
   function move(delta) {
+    listWheel.stop()
     var n = panel.visibleActions.length
     if (n === 0) return
     panel.selectedIndex = (panel.selectedIndex + delta + n) % n
@@ -34,7 +35,7 @@ Rectangle {
     if (a) panel.activated(a.id)
   }
 
-  onFilterChanged: selectedIndex = 0
+  onFilterChanged: { listWheel.stop(); selectedIndex = 0 }
   onActionsChanged: selectedIndex = 0
 
   width: px(340)
@@ -63,6 +64,7 @@ Rectangle {
     }
 
     ListWheel {
+      id: listWheel
       enabled: !!Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")
       view: list
       rowHeight: panel.px(34)

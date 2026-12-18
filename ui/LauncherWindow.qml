@@ -428,6 +428,7 @@ PanelWindow {
   }
 
   function select(index, column) {
+    listWheel.stop()
     if (index !== window.selectedIndex) {
       var previous = list.itemAtIndex(window.selectedIndex)
       if (previous) previous.selected = false
@@ -1175,6 +1176,7 @@ PanelWindow {
         boundsBehavior: Flickable.StopAtBounds
 
         ListWheel {
+          id: listWheel
           enabled: window.usingHyprland
           view: list
           rowHeight: window.px(42)

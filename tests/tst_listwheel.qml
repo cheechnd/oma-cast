@@ -36,9 +36,23 @@ TestCase {
     mouseWheel(list, 100, 100, 0, -120)
     compare(list.contentY, start + 126)
     verify(wheel.scroll(-10, -12))
-    compare(list.contentY, start + 151)
+    verify(list.contentY > start + 126 && list.contentY < start + 161)
     verify(!wheel.scroll(0, 0))
-    compare(list.contentY, start + 151)
+    tryCompare(list, "contentY", start + 161)
+  }
+
+  function test_touchpadBurstAndInterruption() {
+    var start = list.contentY
+    for (var i = 0; i < 5; i++) wheel.scroll(-4, 0)
+    tryCompare(list, "contentY", start + 70)
+    wheel.scroll(-10, 0)
+    var beforeReverse = list.contentY
+    wheel.scroll(4, 0)
+    verify(list.contentY < beforeReverse)
+    wheel.stop()
+    list.positionViewAtBeginning()
+    wait(100)
+    compare(list.contentY, list.originY)
   }
 
   function test_jumpThenScroll() {
