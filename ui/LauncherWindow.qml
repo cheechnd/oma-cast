@@ -408,7 +408,7 @@ PanelWindow {
       glyph: String(c.glyph || ""),
       glyphFont: String(c.glyphFont || ""),
       iconName: String(c.iconName || ""),
-      typeLabel: String(c.typeLabel || ""),
+      typeLabel: c.kind === "tab" ? (c.typeLabel === "Chrome" ? "Chrome Tab" : "Tab · " + c.typeLabel) : String(c.typeLabel || ""),
       alias: String(c.alias || ""),
       checked: !!c.checked,
       disabled: !!c.disabled,
@@ -534,7 +534,7 @@ PanelWindow {
       if (!primary) return
       actionId = primary.id
     }
-    window.request({ id: window.selectedRow.itemId, action: actionId, query: window.query, arguments: window.argValues })
+    window.request({ id: window.selectedRow.itemId, action: actionId, query: window.query, filter: window.activeFilter, arguments: window.argValues })
   }
 
   function request(payload) {
@@ -888,7 +888,7 @@ PanelWindow {
       if (key === Qt.Key_PageDown) { window.move(8); return true }
       if (ctrl && shift && key === Qt.Key_F) { window.performIfOffered(["favorite-add", "favorite-remove"]); return true }
       if (ctrl && !shift && !alt && !meta && key === Qt.Key_C && window.performIfOffered(["copy-shortcut"])) return true
-      if (ctrl && shift && key === Qt.Key_C) { window.performIfOffered(["copy-command", "copy-id", "copy-question-answer", "copy-name"]); return true }
+      if (ctrl && shift && key === Qt.Key_C) { window.performIfOffered(["copy-command", "copy-id", "copy-question-answer", "copy-name", "copy-title"]); return true }
       if (ctrl && shift && key === Qt.Key_D) { window.performIfOffered(["delete-all-entries", "clear-recent"]); return true }
       if (ctrl && key === Qt.Key_D) { window.performIfOffered(["delete-entry", "remove-recent"]); return true }
       if (alt && shift && key === Qt.Key_D) { window.performIfOffered(["disable"]); return true }
@@ -917,7 +917,7 @@ PanelWindow {
     target: window.backend
     function onDesktopRefreshed() {
       if (window.shown && window.atRoot && !window.actionPanelOpen && !window.alert
-          && (window.selectedFilter.live || (window.query && window.rootFilter === "all")))
+          && (window.selectedFilter.live || window.rootFilter === "all"))
         window.rebuild(false)
     }
     function onCandidatesRevisionChanged() { if (window.shown && !window.actionPanelOpen && !window.alert) window.rebuild(false) }
@@ -1266,7 +1266,7 @@ PanelWindow {
         Text {
           anchors.horizontalCenter: parent.horizontalCenter
           textFormat: Text.PlainText
-          text: window.view.kind === "alias" ? "Typing the alias exactly in the root search puts this command on top. Leave it empty to remove it."
+          text: window.view.kind === "alias" ? "Leave empty to remove the alias."
             : window.view.kind === "calculator-history" && !window.query ? "Type a calculation in the root search, then copy or paste the answer."
             : window.clipboardView && !window.query && window.clipboardFilter === "all"
               ? (window.backend.config.clipboardHistory ? "Copy something and it shows up here." : "Recording is off: clipboardHistory is false in config.json.") : ""

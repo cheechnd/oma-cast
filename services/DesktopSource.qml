@@ -16,6 +16,7 @@ Item {
   property var pendingTab: null
   signal focusRequested(string address, bool minimized)
   signal tabFailed()
+  signal tabActivated(string id, string query)
 
   function updateTabs() {
     source.connected = Object.keys(source.sessions).length > 0
@@ -25,11 +26,11 @@ Item {
     source.refreshed()
   }
 
-  function activate(tab) {
+  function activate(tab, query) {
     var peer = source.sessions[tab.session]
     if (!peer || !peer.connected) throw new Error("Chrome disconnected")
     var current = peer.rows.find(function(t) { return t.windowId === tab.windowId && t.active })
-    source.pendingTab = { id: tab.id, window: current && DesktopSearch.browserWindow(source.windows, current.title) }
+    source.pendingTab = { id: tab.id, query: query, window: current && DesktopSearch.browserWindow(source.windows, current.title) }
     timeout.restart()
     peer.write(JSON.stringify({ activate: tab.tabId }) + "\n")
     peer.flush()
@@ -38,10 +39,13 @@ Item {
   function finish(id, ok) {
     if (!source.pendingTab || source.pendingTab.id !== id) return
     timeout.stop()
-    var target = source.pendingTab.window
+    var pending = source.pendingTab
     source.pendingTab = null
     if (!ok) source.tabFailed()
-    else if (target) source.focusRequested(target.address, target.minimized)
+    else {
+      source.tabActivated(id, pending.query)
+      if (pending.window) source.focusRequested(pending.window.address, pending.window.minimized)
+    }
   }
 
   Timer {

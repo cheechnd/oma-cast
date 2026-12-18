@@ -308,7 +308,7 @@ function buildRecord(candidate, query, options) {
   }
 
   var len = q.length
-  record.textMatched = record.alias !== "unmatched"
+  record.textMatched = !!c.fieldMatch || record.alias !== "unmatched"
     || passesThreshold(record.title, len, sensitivity)
     || record.alternates.some(function(m) { return passesThreshold(m, len, sensitivity) })
     || passesThreshold(record.subtitle, len, sensitivity)
@@ -342,7 +342,7 @@ function fleaRecord(record, hit, frecency, nowMs) {
     else if (hit.title === FLEA_PREFIX || hit.alternate === FLEA_PREFIX) record.titleMatch = "prefix"
     if (hit.alternate !== null) record.titleScore = Math.max(record.titleScore, matchScore(fleaMatch(hit.alternate)))
   }
-  record.textMatched = record.alias !== "unmatched" || !!hit
+  record.textMatched = !!c.fieldMatch || record.alias !== "unmatched" || !!hit
   record.isMatching = !!c.alwaysMatching || record.textMatched
   return record
 }

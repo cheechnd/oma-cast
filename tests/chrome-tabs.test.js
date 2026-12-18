@@ -27,7 +27,7 @@ test("Chrome excludes incognito and passes only display metadata and switching I
 
 test("search tabs by title, group and domain, including win and mixed results", () => {
   const windows = Desktop.windows([{ title: "Inbox - Google Chrome", class: "google-chrome", address: "0x1" }], [], Root.windowClassKeys)
-  const search = q => Desktop.merge([{ id: "fallback-commands", rows: [] }], Root.resolveQuery(q, "all", true), windows, [], {}, tabs)
+  const search = q => require("./desktop-fixture")(q, { windows, tabs }).filter(s => s.id !== "fallback-commands")
   const titles = q => search(q).flatMap(s => s.rows.map(r => r.candidate.title))
   assert.deepEqual(titles("tab "), ["Inbox", "Quarterly report"])
   assert.deepEqual(titles("tab example.org"), ["Inbox", "Quarterly report"])
@@ -36,7 +36,7 @@ test("search tabs by title, group and domain, including win and mixed results", 
   assert.deepEqual(titles("win inbox"), ["Inbox - Google Chrome"])
   assert.deepEqual(titles("keys inbox"), [])
   assert.deepEqual(titles(""), [])
-  assert.deepEqual(Root.actionsFor(tabs[0]).map(a => a.title), ["Switch to Tab"])
+  assert.deepEqual(Root.actionsFor(tabs[0]).map(a => a.title), ["Switch to Tab", "Copy Title", "Add to Favorites", "Set Alias", "Hide Tab"])
   assert.notEqual(tabs[0].id, Desktop.browserTabs(snapshot, 2)[0].id)
   assert.equal(Desktop.browserWindow([...windows, ...windows], "Inbox"), null)
   const chromium = Desktop.windows([{ title: "Inbox - Chromium", class: "chromium-browser", address: "0x2" }], [], Root.windowClassKeys)

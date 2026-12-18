@@ -106,13 +106,19 @@ Chrome Tabs or Keybindings. In All, type `app `, `cmd `, `win `, `tab ` or `keys
 Use `cmd ` with no search text to browse commands from every menu level.
 With an empty query, Backspace returns to All.
 
+Apps, commands, windows, tabs and keybindings share one ranking. Selecting a result teaches
+omacast the query and its prefixes. Use `Ctrl+K` to set an alias, manage favorites, hide
+a result or reset its ranking. Window and tab preferences last while the item stays open
+and connected. Their searches are kept in memory for the launcher session. Keybinding
+preferences and visits are saved locally like command preferences and visits.
+
 - **Windows.** Search by title or app class. Type `win ` (with a space) to browse open windows,
   most recently focused first. `↵` switches to the selected window across workspaces and monitors.
   With [Chrome tabs](#chrome-tabs) connected, `win ` also includes background tabs.
 - **Keybindings.** Search by description or shortcut, such as `dictation` or `Super+Period`.
   Matching commands show their shortest shortcut inline. Type `keys ` to browse all described Hyprland
   bindings, including your custom ones. `↵` runs the selected shortcut through Omarchy.
-  `Ctrl+C` copies the keys. Bindings without a dispatcher only offer Copy Shortcut.
+  `Ctrl+C` copies the keys. For bindings without a dispatcher, Enter copies the shortcut.
 - **Applications.** `↵` on an app focuses its most recently used window, switching to its workspace, raising
   it on floating workspaces and restoring it from the dock if it's minimized. It only launches the app when no
   window is open. Windows are matched by desktop id, `StartupWMClass`, or the URL Chromium and Brave web apps
@@ -256,8 +262,8 @@ monitor-input-cycle "$1" && echo "Switching display"
 | `Ctrl+P` | Filter by search category or clipboard entry type |
 | `Tab` / `Shift+Tab` | Into and out of an argument pill |
 | `Ctrl+Shift+F` | Add to or remove from favorites (`Ctrl+Alt+↑↓` to reorder) |
-| `Ctrl+Shift+C` | Copy (the command, desktop id, answer or name) |
-| `Alt+Shift+D` | Disable a command |
+| `Ctrl+Shift+C` | Copy the command, desktop ID, answer, name or window/tab title |
+| `Alt+Shift+D` | Hide the selected result |
 | `Ctrl+T` | Actions for the current toast (Undo, Copy Error Message) |
 | `Ctrl+Shift+K` | About the selected result |
 | `Super+V` / `Ctrl+V` / `Ctrl+Shift+V` / `Shift+Insert` | Paste text into the query (also accepts clipboard-history selections) |

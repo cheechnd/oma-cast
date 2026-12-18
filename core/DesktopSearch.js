@@ -1,4 +1,4 @@
-// Live results never enter the app index, learned terms or search history.
+// Desktop snapshots stay in memory and share the launcher ranking pipeline.
 function windows(clients, apps, classKeys) {
   var byClass = Object.create(null)
   apps.forEach(function(app) {
@@ -158,19 +158,6 @@ function normalize(text) {
   return text.toLowerCase().replace(/\+/g, " ").replace(/\s+/g, " ").trim()
 }
 
-// Keep focus order among equally relevant matches, including class matches.
-function matches(items, q) {
-  if (!q) return items
-  var words = q.split(" "), exact = [], phrase = [], partial = []
-  items.forEach(function(item) {
-    var fields = item.fields
-    if (fields.indexOf(q) >= 0) exact.push(item)
-    else if (fields.some(function(s) { return s.indexOf(q) >= 0 })) phrase.push(item)
-    else if (words.every(function(w) { return fields.some(function(s) { return s.indexOf(w) >= 0 }) })) partial.push(item)
-  })
-  return exact.concat(phrase, partial)
-}
-
 function browserTabs(snapshot, session) {
   var rows = []
   snapshot.forEach(function(t) {
@@ -196,52 +183,57 @@ function browserWindow(windows, title) {
   return found.length === 1 ? found[0] : null
 }
 
-function merge(sections, selected, windows, bindings, shortcuts, tabs) {
-  var mode = selected.live ? selected.id : ""
-  var q = normalize(selected.query)
-  if (!mode && !q) return sections
-  var live = []
-  function add(id, title, items) {
-    var hits = matches(items, q)
-    if (hits.length) live.push({ id: id, title: title, rows: hits.map(function(c) { return { candidate: c } }) })
-  }
-  if (mode !== "bindings" && mode !== "tabs") add("windows", "Windows", windows)
-  if (tabs && tabs.length && mode !== "bindings") {
-    var visible = live.length ? live[0].rows.map(function(r) { return r.candidate }) : []
-    add("tabs", "Tabs", mode === "tabs" ? tabs : tabs.filter(function(t) {
-      return !t.active || !browserWindow(visible, t.title)
-    }))
-  }
-  if (mode === "bindings") add("bindings", "Keybindings", bindings)
-  else if (!mode && q.length >= 2) {
-    // A chord already visible on its command needs no second row.
-    var shown = Object.create(null)
-    if (shortcuts) sections.forEach(function(section) {
-      if (section.id !== "results") return
-      section.rows.slice(0, 4).forEach(function(row) {
-        var chord = shortcuts[row.candidate.id]
-        if (chord) shown[chord] = true
+// Preserve focus order as a tie-breaker. Only searchable fields go to the
+// in-memory matcher, never dispatcher arguments or full browser URLs.
+function candidates(windows, bindings, tabs) {
+  function category(items, id) {
+    return items.map(function(c, i) {
+      return Object.assign({}, c, {
+        category: id, type: c.kind, rootSearch: { when: "searching" },
+        alternateTitles: c.fields.slice(1).filter(function(f) { return f && f !== normalize(c.subtitle) }),
+        sortHeuristic: i
       })
     })
-    add("bindings", "Keybindings", bindings.filter(function(b) { return b.subtitle || !shown[b.typeLabel] }))
   }
-  if (mode) return live
-  if (!live.length) return sections
-
-  // Keep the calculator and leading ranked hits first, ahead of live matches.
-  var result = []
-  sections.forEach(function(s) {
-    if (s.id === "results" && s.rows.length > 4) {
-      result.push({ id: s.id, title: s.title, rows: s.rows.slice(0, 4) })
-      result = result.concat(live)
-      live = []
-      result.push({ id: "more", title: "More Results", rows: s.rows.slice(4) })
-    } else {
-      if (s.id === "fallback-commands") { result = result.concat(live); live = [] }
-      result.push(s)
-    }
-  })
-  return result.concat(live)
+  return category(windows, "windows").concat(category(tabs, "tabs"), category(bindings, "bindings"))
 }
 
-if (typeof module !== "undefined") module.exports = { windows, bindings, bindingRecords, commandShortcuts, browserTabs, browserWindow, merge }
+// Keep cross-field searches ("code notes") and punctuation in chords.
+function fieldMatch(c, query) {
+  var q = normalize(query)
+  return q && q.split(" ").every(function(word) {
+    return c.fields.some(function(field) { return field.indexOf(word) >= 0 })
+  })
+}
+
+// Only collapse equivalent actions that are actually present in the results.
+// An explicit alias or learned choice must survive the collapse.
+function deduplicate(sections, filter, shortcuts) {
+  if (filter !== "all" && filter !== "windows") return sections
+  var windows = [], tabs = [], chords = Object.create(null), skip = Object.create(null)
+  function preferred(row) {
+    return row.candidate.favoriteOrder != null || (row.record &&
+      (row.record.alias !== "unmatched" || row.record.searchTerm.kind !== "none"))
+  }
+  sections.forEach(function(section) {
+    section.rows.forEach(function(row) {
+      var c = row.candidate
+      if (c.kind === "window") windows.push(c)
+      if (c.kind === "tab" && c.active) tabs.push(row)
+      if (shortcuts && shortcuts[c.id]) chords[shortcuts[c.id]] = true
+    })
+  })
+  tabs.forEach(function(row) {
+    var w = browserWindow(windows, row.candidate.title)
+    if (w) skip[preferred(row) ? w.id : row.candidate.id] = true
+  })
+  return sections.map(function(section) {
+    return Object.assign({}, section, { rows: section.rows.filter(function(row) {
+      var c = row.candidate
+      if (skip[c.id]) return false
+      return c.kind !== "binding" || c.subtitle || !chords[c.typeLabel] || preferred(row)
+    }) })
+  }).filter(function(s) { return s.rows.length })
+}
+
+if (typeof module !== "undefined") module.exports = { windows, bindings, bindingRecords, commandShortcuts, browserTabs, browserWindow, candidates, fieldMatch, deduplicate }

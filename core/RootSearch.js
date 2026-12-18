@@ -322,7 +322,9 @@ function resolveQuery(query, filter, hyprland) {
 
 function passesFilter(candidate, filter) {
   if (!filter || filter === "all") return true
-  return (candidate.type === "application") === (filter === "applications")
+  if (candidate.category) return candidate.category === filter || (filter === "windows" && candidate.category === "tabs")
+  if (filter === "applications") return candidate.type === "application"
+  return filter === "commands" && candidate.type !== "application"
 }
 
 function rootSections(candidates, query, ctx, deps) {
@@ -331,7 +333,11 @@ function rootSections(candidates, query, ctx, deps) {
   var decorated = []
   for (var i = 0; i < candidates.length; i++) {
     if (!isEnabled(candidates[i], ctx) || !passesFilter(candidates[i], ctx.filter)) continue
-    decorated.push(decorate(candidates[i], ctx, deps))
+    var item = candidates[i]
+    if (item.category && !filtered && !q && !(ctx.frecency && ctx.frecency[item.id]) && !(ctx.commands && ctx.commands[item.id])) continue
+    var c = decorate(item, ctx, deps)
+    if (item.category && q) c.fieldMatch = !!deps.DesktopSearch.fieldMatch(item, q)
+    decorated.push(c)
   }
   var opts = rankOptions(ctx)
 
@@ -345,7 +351,7 @@ function rootSections(candidates, query, ctx, deps) {
     return sections
   }
 
-  var shown = ctx.filter === "commands" ? decorated : decorated.filter(function(c) { return c.rootSearch.when !== "searching" || c.favoriteOrder !== null })
+  var shown = filtered ? decorated : decorated.filter(function(c) { return c.rootSearch.when !== "searching" || c.favoriteOrder !== null })
   var taken = {}
   var favorites = shown.filter(function(c) { return c.favoriteOrder !== null })
     .sort(function(a, b) { return a.favoriteOrder - b.favoriteOrder })
@@ -356,7 +362,7 @@ function rootSections(candidates, query, ctx, deps) {
   suggestions.forEach(function(r) { taken[r.candidate.id] = true })
 
   var rest = shown.filter(function(c) { return !taken[c.id] })
-  var commands = deps.Ranker.rank(rest.filter(function(c) { return c.type !== "application" }), "", opts)
+  var commands = deps.Ranker.rank(rest.filter(function(c) { return !c.category && c.type !== "application" }), "", opts)
   var apps = deps.Ranker.rank(rest.filter(function(c) { return c.type === "application" }), "", opts)
 
   var out = []
@@ -364,6 +370,12 @@ function rootSections(candidates, query, ctx, deps) {
   if (suggestions.length) out.push({ id: "suggestions", title: "Suggestions", rows: suggestions })
   if (commands.length) out.push({ id: "commands", title: "Commands", rows: commands })
   if (apps.length) out.push({ id: "apps", title: "Applications", rows: apps })
+  if (filtered) FILTERS.forEach(function(f) {
+    if (!f.live) return
+    var rows = rest.filter(function(c) { return c.category === f.id })
+    if (rows.length) out.push({ id: f.id, title: f.id === "windows" ? "Windows" : f.title,
+      rows: rows.map(function(c) { return { candidate: c, record: null } }) })
+  })
   return out
 }
 
@@ -410,9 +422,9 @@ function actionsFor(candidate) {
     case "tab": primary = { id: "open", title: "Switch to Tab", icon: "" }; break
     case "window": primary = { id: "open", title: "Focus Window", icon: "" }; break
     case "binding": {
-      var copy = { id: "copy-shortcut", title: "Copy Shortcut", icon: "", section: "primary", shortcut: "Ctrl C" }
-      if (!candidate.runnable) return [Object.assign({}, copy, { shortcut: "↵" })]
-      return [{ id: "open", title: "Run Shortcut", icon: "", section: "primary", shortcut: "↵" }, copy]
+      primary = candidate.runnable ? { id: "open", title: "Run Shortcut", icon: "" }
+        : { id: "copy-shortcut", title: "Copy Shortcut", icon: "" }
+      break
     }
     case "fallback": primary = { id: "open", title: candidate.title, icon: "" }; break
     case "script": primary = { id: "open", title: "Run Script", icon: "\uf120" }; break
@@ -424,7 +436,11 @@ function actionsFor(candidate) {
 
   if (candidate.kind && candidate.kind.indexOf("omarchy-") === 0)
     list.push({ id: "open-in-omarchy-menu", title: "Open in Omarchy Menu", shortcut: "Ctrl ↵", section: "primary", icon: "" })
-  if (["fallback", "window", "tab"].indexOf(candidate.kind) >= 0) return list
+  if (candidate.kind === "fallback") return list
+  if (candidate.kind === "binding" && candidate.runnable)
+    list.push({ id: "copy-shortcut", title: "Copy Shortcut", icon: "", section: "primary", shortcut: "Ctrl C" })
+  if (candidate.kind === "window" || candidate.kind === "tab")
+    list.push({ id: "copy-title", title: "Copy Title", shortcut: "Ctrl Shift C", section: "copy", icon: "" })
 
   if (candidate.kind === "app") list.push({ id: "open-new", title: "Open New Window", shortcut: "Shift ↵", section: "primary", icon: "" })
   if (candidate.kind === "app") list.push({ id: "copy-id", title: "Copy Desktop ID", shortcut: "Ctrl Shift C", section: "copy", icon: "" })
@@ -440,7 +456,8 @@ function actionsFor(candidate) {
   list.push({ id: "set-alias", title: candidate.alias ? "Change Alias" : "Set Alias", shortcut: "", section: "configure", icon: "" })
   if (candidate.alias) list.push({ id: "remove-alias", title: "Remove Alias", shortcut: "", section: "configure", icon: "" })
   if (candidate.frecency > 1) list.push({ id: "reset-ranking", title: "Reset Ranking", shortcut: "", section: "configure", icon: "" })
-  list.push({ id: "disable", title: "Disable Command", shortcut: "Alt Shift D", section: "delete", icon: "" })
+  var label = { window: "Hide Window", tab: "Hide Tab", binding: "Hide Keybinding" }[candidate.kind]
+  list.push({ id: "disable", title: label || "Disable Command", shortcut: "Alt Shift D", section: "delete", icon: "" })
   return list
 }
 
@@ -517,23 +534,21 @@ function aboutFor(c, nowMs) {
   if (c.kind === "tab") {
     add("Domain", c.subtitle)
     if (c.typeLabel !== "Chrome") add("Group", c.typeLabel)
-    return rows
-  }
-  if (c.kind === "window" || c.kind === "binding") {
+  } else if (c.kind === "window" || c.kind === "binding") {
     add(c.kind === "window" ? "Application" : "Submap", c.subtitle)
     add(c.kind === "window" ? "Location" : "Shortcut", c.typeLabel)
-    return rows
+  } else {
+    add("Type", c.typeLabel)
+    if (c.kind !== "fallback") add("Location", c.subtitle)
+    add("ID", c.id)
+    if (c.kind === "app") add("Desktop Entry", c.appId + ".desktop")
+    if (c.kind === "omarchy-action") add("Command", c.action)
+    if (c.kind === "omarchy-link") add("Opens", c.target)
+    if (c.kind === "script") { add("Script", c.script.path); add("Mode", c.script.mode) }
+    add("URL", c.url || (c.run && c.run.url))
+    add("Arguments", (c.arguments || []).map(function(a) { return a.name + (a.required ? "" : " (optional)") }).join(", "))
+    add("Keywords", (c.keywords || []).join(", "))
   }
-  add("Type", c.typeLabel)
-  if (c.kind !== "fallback") add("Location", c.subtitle)
-  add("ID", c.id)
-  if (c.kind === "app") add("Desktop Entry", c.appId + ".desktop")
-  if (c.kind === "omarchy-action") add("Command", c.action)
-  if (c.kind === "omarchy-link") add("Opens", c.target)
-  if (c.kind === "script") { add("Script", c.script.path); add("Mode", c.script.mode) }
-  add("URL", c.url || (c.run && c.run.url))
-  add("Arguments", (c.arguments || []).map(function(a) { return a.name + (a.required ? "" : " (optional)") }).join(", "))
-  add("Keywords", (c.keywords || []).join(", "))
   add("Alias", c.alias)
   if (typeof c.favoriteOrder === "number") add("Favorite", "#" + (c.favoriteOrder + 1))
   if (c.openedAt) add("Last Opened", relativeTime(c.openedAt, nowMs))

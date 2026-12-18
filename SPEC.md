@@ -73,6 +73,11 @@ Consequences for Linux:
 
 ### 2.0 Quickshell build (current) [D, 2026-10-19]
 
+**Desktop results [D].** Apps, commands, keybindings, windows and tabs compete in the same ranked list.
+Keep tab and window visits, query history and preferences in memory. Drop their per-item state when
+the corresponding browser session, tab or window disappears. Keybindings use the persistent command
+stores. Never index dispatcher arguments or full tab URLs.
+
 **Search acceleration [D, 2026-10-28].** An optional Rust helper vendors Flea's MIT typed matcher; this is an
 approved exception to the QML/JS-only runtime. The launcher searches asynchronously over JSON lines while omacast
 still applies personalization, filtering, calculator and fallback sections. Exact, prefix, word, subsequence and
@@ -648,7 +653,7 @@ Each running menu-bar command owns one SNI item (ksni):
 ### 10.2 Launcher anatomy [O]
 - **Header (66 px):**
   - back button inside pushed views; app logo at root
-  - search field with placeholder "Search for apps and commands…" (each view sets its own)
+  - search field with a placeholder naming the available categories (each view sets its own)
   - inline argument pills after the measured text width
   - optional right-side dropdown accessory (Ctrl+P)
   - a static divider under the header; loading feedback stays in the footer [D, 2026-10-28]

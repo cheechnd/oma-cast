@@ -50,10 +50,14 @@ Item {
 
   readonly property var registry: Rpc.createRegistry()
   readonly property double startedAt: Date.now()
-  readonly property var deps: ({ Ranker: Ranker, Frecency: Frecency, OmarchyMenu: OmarchyMenu })
+  readonly property var deps: ({ Ranker: Ranker, Frecency: Frecency, OmarchyMenu: OmarchyMenu, DesktopSearch: DesktopSearch })
 
   property var candidates: []
   property var candidatesById: ({})
+  readonly property var desktopItems: backend.desktop === "hyprland"
+    ? DesktopSearch.candidates(desktopSource.windows, desktopSource.bindings, desktopSource.tabs) : []
+  property bool indexDirty: true
+  onDesktopItemsChanged: indexDirty = true
   property int candidatesRevision: 0
   readonly property bool loading: menuSource.loading || themeSource.loading || nativeSearch.pending !== null || emojiSearch.pending !== null
   // Bumped when exchange rates or zone offsets arrive, so an open
@@ -73,6 +77,15 @@ Item {
 
   readonly property bool chromeConnected: desktopSource.connected
   readonly property var commandShortcuts: desktopSource.shortcuts
+  // Tab IDs and compositor addresses are valid only while the item is open.
+  property var sessionVisits: ({})
+  property var sessionSettings: ({})
+  property var sessionHistory: null
+  function temporary(id) { return /^(tab|window):/.test(id) }
+  function candidateFor(id) {
+    return /^(tab|window|binding):/.test(id) ? desktopSource.lookup(id) : backend.candidatesById[id]
+  }
+
   signal desktopRefreshed()
   DesktopSource {
     id: desktopSource
@@ -82,7 +95,14 @@ Item {
     onFocusRequested: function(address, minimized) { appFocuser.focusWindow(address, minimized) }
     onTabFailed: backend.emit("tabs.failed", {})
     menuTree: menuSource.tree
-    onRefreshed: backend.desktopRefreshed()
+    onTabActivated: function(id, query) { backend.recordVisit(id, query) }
+    onRefreshed: {
+      for (var entries of [backend.sessionVisits, backend.sessionSettings]) {
+        for (var id in entries) if (!desktopSource.lookup(id)) delete entries[id]
+      }
+      backend.storeRevision++
+      backend.desktopRefreshed()
+    }
   }
 
   function searchAsync(data, callback) {
@@ -97,9 +117,16 @@ Item {
     }
     var scoped = !view || view.kind === "root" ? backend.rootQuery(data) : null
     if (scoped) query = scoped.query.trim()
-    if (!scoped || scoped.live || !query) {
+    if (!scoped || !query) {
       callback(backend.callSync("rootSearch.search", data))
       return
+    }
+    // Rebuild lazily so opening an empty launcher never waits for indexing.
+    if (backend.indexDirty) {
+      var items = backend.candidates.concat(backend.desktopItems)
+      nativeSearch.ids = items.map(function(c) { return c.id })
+      nativeSearch.entries = FleaSearch.entries(items, Ranker.transliterate)
+      backend.indexDirty = false
     }
     nativeSearch.search(Ranker.transliterate(query.toLowerCase()), backend.searchContext().sensitivity, function(matches) {
       callback(backend.callSync("rootSearch.search", Object.assign({}, data, { fleaHits: matches })))
@@ -156,12 +183,10 @@ Item {
     for (var s = 0; s < scriptSource.commands.length; s++) next.push(ScriptCommands.candidate(scriptSource.commands[s]))
     var byId = ({})
     for (var j = 0; j < next.length; j++) byId[next[j].id] = next[j]
-    var entries = FleaSearch.entries(next, Ranker.transliterate)
     nativeSearch.cancel()
     backend.candidates = next
     backend.candidatesById = byId
-    nativeSearch.ids = next.map(function(c) { return c.id })
-    nativeSearch.entries = entries
+    backend.indexDirty = true
     backend.candidatesRevision++
   }
 
@@ -173,15 +198,15 @@ Item {
 
   function searchContext() {
     return {
-      commands: settingsStore.loaded ? settingsStore.doc.commands : ({}),
-      frecency: frecencyStore.loaded ? frecencyStore.doc.items : ({}),
+      commands: Object.assign({}, settingsStore.loaded ? settingsStore.doc.commands : {}, backend.sessionSettings),
+      frecency: Object.assign({}, frecencyStore.loaded ? frecencyStore.doc.items : {}, backend.sessionVisits),
       nowMs: Date.now(),
       sensitivity: settingsStore.loaded ? settingsStore.doc.general.rootSearchSensitivity : "medium"
     }
   }
 
   function decorated(id) {
-    var c = backend.candidatesById[id]
+    var c = backend.candidateFor(id)
     return c ? RootSearch.decorate(c, backend.searchContext(), backend.deps) : null
   }
 
@@ -472,6 +497,14 @@ Item {
 
   function recordVisit(id, query) {
     if (!frecencyStore.loaded) return
+    if (backend.temporary(id)) {
+      if (!desktopSource.lookup(id)) return
+      backend.sessionVisits[id] = Frecency.recordVisit(backend.sessionVisits[id], Date.now(), query)
+      backend.sessionHistory = Schema.pushSearchHistory(backend.sessionHistory || frecencyStore.doc.searchHistory, query)
+      backend.storeRevision++
+      return
+    }
+    if (backend.sessionHistory && query) backend.sessionHistory = Schema.pushSearchHistory(backend.sessionHistory, query)
     frecencyStore.update(function(doc) {
       doc.items[id] = Frecency.recordVisit(doc.items[id] || null, Date.now(), query || "")
       if (query) doc.searchHistory = Schema.pushSearchHistory(doc.searchHistory, query)
@@ -479,14 +512,15 @@ Item {
   }
 
   function updateCommand(id, mutator) {
-    settingsStore.update(function(doc) {
-      var current = doc.commands[id] || {}
-      var next = mutator(JSON.parse(JSON.stringify(current)))
-      var empty = true
-      for (var k in next) if (next[k] !== null && next[k] !== undefined && next[k] !== "") empty = false
-      if (empty) delete doc.commands[id]
-      else doc.commands[id] = next
-    })
+    function apply(commands) {
+      var next = mutator(Object.assign({}, commands[id]))
+      if (Object.keys(next).length) commands[id] = next
+      else delete commands[id]
+    }
+    if (backend.temporary(id)) {
+      apply(backend.sessionSettings)
+      backend.storeRevision++
+    } else settingsStore.update(function(doc) { apply(doc.commands) })
     backend.emit("settings.commandSettingsChanged", { commandId: id })
   }
 
@@ -518,8 +552,36 @@ Item {
     var candidate = backend.decorated(id)
     if (!candidate) throw new Error("Unknown command " + id)
 
+    if (/^(window|binding|tab):/.test(id)) {
+      query = backend.rootQuery(data).query.trim()
+      if (!RootSearch.actionsFor(candidate).some(function(a) { return a.id === action }))
+        throw new Error("Unsupported action")
+    }
+    if (action === "copy-title" && backend.temporary(id)) {
+      backend.copyText(candidate.title)
+      return { toast: { style: "success", title: "Title copied" } }
+    }
+    if (action === "copy-shortcut" && candidate.kind === "binding") {
+      backend.copyText(candidate.typeLabel)
+      if (!candidate.runnable) backend.recordVisit(id, query)
+      return { toast: { style: "success", title: "Shortcut copied" } }
+    }
     if (action === "open") {
       switch (candidate.kind) {
+        case "tab":
+          desktopSource.activate(candidate, query)
+          return { close: true }
+        case "window":
+          appFocuser.focusWindow(candidate.address, candidate.minimized)
+          backend.recordVisit(id, query)
+          return { close: true }
+        case "binding":
+          var argv = desktopSource.bindingIndex.dispatchers[id]
+          if (!argv) throw new Error("Shortcut unavailable")
+          backend.recordVisit(id, query)
+          backend.pendingShortcut = argv
+          if (!backend.launcherHasKeyboard) Qt.callLater(backend.dispatchShortcut)
+          return { close: true }
         case "app":
           backend.recordVisit(id, query)
           appFocuser.open(candidate)
@@ -587,16 +649,23 @@ Item {
       case "favorite-remove":
       case "favorite-up":
       case "favorite-down":
-        var orders = RootSearch.reorderFavorites(settingsStore.doc.commands, id, action)
-        settingsStore.update(function(doc) {
+        var settings = backend.searchContext().commands
+        var orders = RootSearch.reorderFavorites(settings, id, action)
+        function applyOrders(commands, temporary) {
           for (var key in orders) {
-            var entry = doc.commands[key] || {}
+            if (backend.temporary(key) !== temporary) continue
+            var entry = commands[key] || {}
             if (orders[key] === null) delete entry.favoriteOrder
             else entry.favoriteOrder = orders[key]
-            if (Object.keys(entry).length === 0) delete doc.commands[key]
-            else doc.commands[key] = entry
+            if (Object.keys(entry).length === 0) delete commands[key]
+            else commands[key] = entry
           }
-        })
+        }
+        applyOrders(backend.sessionSettings, true)
+        if (Object.keys(orders).some(function(key) {
+          return !backend.temporary(key) && (settings[key] || {}).favoriteOrder !== orders[key]
+        })) settingsStore.update(function(doc) { applyOrders(doc.commands, false) })
+        else backend.storeRevision++
         var titles = { "favorite-add": "Added to Favorites", "favorite-remove": "Removed from Favorites", "favorite-up": "Moved Up", "favorite-down": "Moved Down" }
         return { toast: { style: "success", title: titles[action] } }
       case "set-alias":
@@ -605,7 +674,10 @@ Item {
         backend.updateCommand(id, function(s) { delete s.alias; return s })
         return { toast: { style: "success", title: "Alias removed" } }
       case "reset-ranking":
-        frecencyStore.update(function(doc) { delete doc.items[id] })
+        if (backend.temporary(id)) {
+          delete backend.sessionVisits[id]
+          backend.storeRevision++
+        } else frecencyStore.update(function(doc) { delete doc.items[id] })
         return { toast: { style: "success", title: "Ranking reset" } }
       case "disable":
         backend.updateCommand(id, function(s) { s.enabled = false; return s })
@@ -668,17 +740,17 @@ Item {
         backend.emit("settings.generalSettingsChanged", settingsStore.doc.general)
         return settingsStore.doc.general
       },
-      getAllCommandSettings: function() { return settingsStore.doc.commands },
-      getCommandSettings: function(data) { return settingsStore.doc.commands[String(data && data.commandId || "")] || {} },
+      getAllCommandSettings: function() { return backend.searchContext().commands },
+      getCommandSettings: function(data) { return backend.searchContext().commands[String(data && data.commandId || "")] || {} },
       updateCommandSettings: function(data) {
         var id = String(data && data.commandId || "")
-        if (!backend.candidatesById[id]) throw new Error("Unknown command " + id)
+        if (!backend.candidateFor(id)) throw new Error("Unknown command " + id)
         if (data.alias !== undefined && data.alias !== null) {
           var alias = String(data.alias).trim().toLowerCase()
           if (/\s/.test(alias)) throw new Error("An alias cannot contain spaces")
-          var commands = settingsStore.doc.commands
+          var commands = backend.searchContext().commands
           for (var other in commands) {
-            if (other !== id && commands[other].alias === alias && alias) throw new Error("Alias “" + alias + "” is already used by " + ((backend.candidatesById[other] || {}).title || other))
+            if (other !== id && commands[other].alias === alias && alias) throw new Error("Alias “" + alias + "” is already used by " + ((backend.candidateFor(other) || {}).title || other))
           }
         }
         backend.updateCommand(id, function(s) {
@@ -686,7 +758,7 @@ Item {
           if (data.enabled !== undefined) { if (data.enabled === false) s.enabled = false; else delete s.enabled }
           return s
         })
-        return settingsStore.doc.commands[id] || {}
+        return backend.searchContext().commands[id] || {}
       }
     })
 
@@ -707,13 +779,13 @@ Item {
           var scoped = backend.rootQuery(data)
           ctx.filter = scoped.id
           query = scoped.query
-          if (scoped.live) sections = []
-          else {
-            if (query.trim() && ctx.filter === "all") ctx.calculation = backend.calculate(query)
-            sections = RootSearch.rootSections(backend.candidates, query, ctx, backend.deps)
-          }
-          if (scoped.live || (backend.desktop === "hyprland" && ctx.filter === "all" && query.trim()))
-            sections = DesktopSearch.merge(sections, scoped, desktopSource.windows, desktopSource.bindings, backend.commandShortcuts, desktopSource.tabs)
+          var mixed = ctx.filter === "all" && backend.desktop === "hyprland"
+          var candidates = scoped.live ? backend.desktopItems
+            : mixed ? backend.candidates.concat(backend.desktopItems) : backend.candidates
+          if (query.trim() && ctx.filter === "all") ctx.calculation = backend.calculate(query)
+          sections = RootSearch.rootSections(candidates, query, ctx, backend.deps)
+          if (mixed || ctx.filter === "windows")
+            sections = DesktopSearch.deduplicate(sections, ctx.filter, backend.commandShortcuts)
         }
         if (view && view.kind === "emoji") return sections
         return sections.map(function(s) {
@@ -722,10 +794,6 @@ Item {
       },
       getActions: function(data) {
         var rowId = String(data && data.id || "")
-        if (/^(window|binding|tab):/.test(rowId)) {
-          var item = desktopSource.lookup(rowId)
-          return item ? RootSearch.actionsFor(item) : []
-        }
         if (rowId === RootSearch.CALCULATOR_ID) return RootSearch.actionsFor({ kind: "calculator" })
         if (rowId.indexOf("calculator-history:") === 0) return RootSearch.actionsFor({ kind: "calculator-history" })
         if (rowId.indexOf("theme:") === 0) {
@@ -751,10 +819,6 @@ Item {
       getItemInfo: function(data) {
         var rowId = String(data && data.id || "")
         var nowMs = Date.now()
-        if (/^(window|binding|tab):/.test(rowId)) {
-          var item = desktopSource.lookup(rowId)
-          return item ? RootSearch.aboutFor(item, nowMs) : []
-        }
         if (rowId === RootSearch.CALCULATOR_ID) {
           var calc = backend.calculate(String(data.query || ""))
           return calc ? RootSearch.aboutFor(RootSearch.calculatorCandidate(calc), nowMs) : []
@@ -780,28 +844,6 @@ Item {
         return RootSearch.aboutFor(candidate, nowMs)
       },
       performAction: function(data) {
-        if (data && /^(window|binding|tab):/.test(data.id)) {
-          var item = desktopSource.lookup(data.id)
-          if (!item) throw new Error("Result no longer available")
-          if (item.kind === "binding" && data.action === "copy-shortcut") {
-            backend.copyText(item.typeLabel)
-            return { toast: { style: "success", title: "Shortcut copied" } }
-          }
-          if (data.action && data.action !== "open") throw new Error("Unsupported action")
-          if (item.kind === "tab") {
-            desktopSource.activate(item)
-            return { close: true }
-          }
-          if (item.kind === "window") {
-            appFocuser.focusWindow(item.address, item.minimized)
-            return { close: true }
-          }
-          var argv = desktopSource.bindingIndex.dispatchers[item.id]
-          if (!argv) throw new Error("Shortcut unavailable")
-          backend.pendingShortcut = argv
-          if (!backend.launcherHasKeyboard) Qt.callLater(backend.dispatchShortcut)
-          return { close: true }
-        }
         if (data && String(data.id).indexOf("theme:") === 0) {
           var theme = backend.themeEntry(data.id)
           if (!theme) throw new Error("No such theme")
@@ -838,7 +880,7 @@ Item {
         }
         return backend.performAction(data)
       },
-      getSearchHistory: function() { return frecencyStore.loaded ? frecencyStore.doc.searchHistory : [] }
+      getSearchHistory: function() { return backend.sessionHistory || (frecencyStore.loaded ? frecencyStore.doc.searchHistory : []) }
     })
 
     // Names from Raycast's calculator namespace (ref 02 §2).
@@ -911,7 +953,7 @@ Item {
     Rpc.register(backend.registry, "frecency", {
       visit: function(data) { backend.recordVisit(String(data.id), String(data.query || "")); return null },
       get: function(data) {
-        var entry = frecencyStore.doc.items[String(data && data.id || "")]
+        var entry = backend.searchContext().frecency[String(data && data.id || "")]
         return entry ? { anchor: entry.anchor, openedAt: entry.openedAt, score: Frecency.score(entry.anchor, Date.now() / 1000), searchTerms: entry.searchTerms } : null
       }
     })
